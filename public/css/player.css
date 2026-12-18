@@ -1,0 +1,58 @@
+/* 千音爱听：窗口客户区就是一块皮肤画布，画布之外不画任何 chrome */
+
+.player-app {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* 皮肤自身的非矩形/透明区域要露出桌面，所以这里不能垫底色 */
+  background: transparent;
+}
+
+.player-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.player-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  cursor: default;
+  /* 触摸拖动不要触发页面滚动手势，否则拖动会被系统抢走 */
+  touch-action: none;
+  user-select: none;
+}
+
+/* 右键菜单层：铺满视口，菜单按当前皮肤配色画在画布上 */
+.player-menu-layer {
+  position: fixed;
+  inset: 0;
+  display: none;
+  z-index: 1000;
+  pointer-events: none;
+}
+.player-menu-layer.on { display: block; pointer-events: auto; }
+
+/* 临时提示：只出现在播放器窗口内部 */
+.player-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: 4px 10px;
+  border: 1px solid rgba(150, 200, 255, 0.35);
+  border-radius: 3px;
+  background: rgba(8, 16, 30, 0.9);
+  color: #dcecff;
+  font: 12px/1.5 var(--xp-font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.player-toast.show { opacity: 1; }

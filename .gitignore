@@ -1,0 +1,12 @@
+node_modules/
+*.log
+.DS_Store
+
+# 皮肤包：和仓库根的 skin/ 逐字节相同（294 个），不在仓库里存第二份。
+# 首次运行前拷一份进来，或直接用环境变量指向仓库那份：
+#   xcopy ..\skin server\skins /E /I
+#   set QY_SKIN_DIR=..\skin
+server/skins/
+
+# 开发过程截图（审计留档），不随代码入库
+.audit-shots/

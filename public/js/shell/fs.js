@@ -1,0 +1,320 @@
+// 虚拟文件系统：资源管理器、记事本、播放器共用的一棵内存目录树。
+// 没有真实磁盘权限，能访问的只有服务端曲库和项目自带的图片。
+import { bus } from './dom.js';
+
+// 时间统一落在 2001 年，资源管理器里看着才像那台机器。
+const now = new Date(2001, 9, 25, 9, 14).getTime();
+
+const node = (data) => ({ size: 0, modified: new Date(now - 86400000 * 3), ...data });
+const folder = (id, name, icon, children = []) => node({ id, name, icon, kind: 'folder', children });
+
+const tree = {
+  'my-computer': node({
+    id: 'my-computer', name: '我的电脑', icon: 'myComputer', kind: 'root',
+    // 顺序照 XP 的分组：这台计算机上的文件 → 硬盘 → 可移动存储
+    children: ['shared-docs', 'my-documents', 'drive-c', 'drive-a', 'drive-d'],
+  }),
+  'drive-a': node({
+    id: 'drive-a', name: '3.5 软盘 (A:)', icon: 'driveFloppy', kind: 'drive', total: 1.44 * 1024 * 1024, children: [],
+  }),
+  'drive-c': node({
+    id: 'drive-c', name: '本地磁盘 (C:)', icon: 'driveLocal', kind: 'drive',
+    total: 8 * 1024 ** 3, free: 2.1 * 1024 ** 3,
+    children: ['program-files', 'windows-dir', 'qy-dir'],
+  }),
+  'drive-d': node({
+    id: 'drive-d', name: '光盘驱动器 (D:)', icon: 'driveCd', kind: 'drive', children: [],
+  }),
+  'shared-docs': node({
+    id: 'shared-docs', name: '共享文档', icon: 'folder', kind: 'folder',
+    children: ['shared-music'],
+  }),
+  'shared-music': node({
+    id: 'shared-music', name: '共享音乐', icon: 'myMusic', kind: 'folder', children: [],
+  }),
+
+  'program-files': node({
+    id: 'program-files', name: 'Program Files', icon: 'folder', kind: 'folder',
+    children: ['qy-dir', 'ie-dir', 'wmp-dir', 'games-dir', 'oe-dir', 'msn-dir', 'mm-dir'],
+  }),
+  'oe-dir': node({
+    id: 'oe-dir', name: 'Outlook Express', icon: 'folder', kind: 'folder', children: ['msimn-exe'],
+  }),
+  'msimn-exe': node({ id: 'msimn-exe', name: 'msimn.exe', icon: 'outlook', kind: 'app', app: 'outlook', size: 9.7 * 1024 * 1024 }),
+  'msn-dir': node({
+    id: 'msn-dir', name: 'Messenger', icon: 'folder', kind: 'folder', children: ['msmsgs-exe'],
+  }),
+  'msmsgs-exe': node({ id: 'msmsgs-exe', name: 'msmsgs.exe', icon: 'messenger', kind: 'app', app: 'messenger', size: 4.3 * 1024 * 1024 }),
+  'mm-dir': node({
+    id: 'mm-dir', name: 'Movie Maker', icon: 'folder', kind: 'folder', children: ['moviemk-exe'],
+  }),
+  'moviemk-exe': node({ id: 'moviemk-exe', name: 'moviemk.exe', icon: 'movieMaker', kind: 'app', app: 'moviemaker', size: 8.1 * 1024 * 1024 }),
+  'qy-dir': node({
+    id: 'qy-dir', name: '千音爱听', icon: 'folder', kind: 'folder',
+    children: ['qy-exe', 'qy-skins', 'qy-readme'],
+  }),
+  'qy-exe': node({
+    id: 'qy-exe', name: '千音爱听.exe', icon: 'ttplayer', kind: 'app', app: 'player',
+    size: 3.6 * 1024 * 1024,
+  }),
+  'qy-skins': node({
+    id: 'qy-skins', name: 'skin', icon: 'folder', kind: 'folder', children: ['skins-note'],
+  }),
+  'skins-note': node({
+    id: 'skins-note', name: '皮肤包说明.txt', icon: 'txt', kind: 'file', ext: 'txt',
+    content: '本目录下有 143 套 .skn 皮肤包，按客户端格式原样放在服务器上。\n' +
+      '在千音爱听窗口里点右键 →「皮肤」，即可分页浏览、切换。\n' +
+      '皮肤里的位图（BMP/PNG）、Skin.xml、Playlist.xml 全部在服务端内存里解析，不会解压落盘。',
+  }),
+  'qy-readme': node({
+    id: 'qy-readme', name: '关于千音爱听.txt', icon: 'txt', kind: 'file', ext: 'txt',
+    content: '千音爱听 · Web 版\n\n' +
+      '把千千静听时代的 .skn 皮肤原样搬进浏览器：所有面板、按钮、滑杆、\n' +
+      '频谱、播放列表和歌词都按皮肤 XML 的坐标画出来。\n\n' +
+      '操作：\n' +
+      '· 在播放器面板上点右键 → 换肤 / 开关窗口 / 缩放 / 迷你模式\n' +
+      '· 把音乐文件或整个文件夹直接拖到窗口里\n' +
+      '· 空格播放暂停，左右箭头快进后退，上下箭头调音量\n',
+  }),
+  'ie-dir': node({
+    id: 'ie-dir', name: 'Internet Explorer', icon: 'folder', kind: 'folder', children: ['ie-exe'],
+  }),
+  'ie-exe': node({
+    id: 'ie-exe', name: 'IEXPLORE.EXE', icon: 'ie', kind: 'app', app: 'ie', size: 93 * 1024,
+  }),
+  'wmp-dir': node({
+    id: 'wmp-dir', name: 'Windows Media Player', icon: 'folder', kind: 'folder', children: ['wmp-exe'],
+  }),
+  'wmp-exe': node({
+    id: 'wmp-exe', name: 'wmplayer.exe', icon: 'wmp', kind: 'app', app: 'player', size: 5.1 * 1024 * 1024,
+  }),
+  'games-dir': node({
+    id: 'games-dir', name: '游戏', icon: 'folder', kind: 'folder',
+    children: ['mine-exe', 'sol-exe', 'fc-exe', 'spider-exe', 'hearts-exe', 'pinball-exe'],
+  }),
+  'mine-exe': node({ id: 'mine-exe', name: 'winmine.exe', icon: 'minesweeper', kind: 'app', app: 'minesweeper', size: 119 * 1024 }),
+  'sol-exe': node({ id: 'sol-exe', name: 'sol.exe', icon: 'solitaire', kind: 'app', app: 'solitaire', size: 356 * 1024 }),
+  'fc-exe': node({ id: 'fc-exe', name: 'freecell.exe', icon: 'freecell', kind: 'app', app: 'freecell', size: 149 * 1024 }),
+  'spider-exe': node({ id: 'spider-exe', name: 'spider.exe', icon: 'spider', kind: 'app', app: 'spider', size: 268 * 1024 }),
+  'hearts-exe': node({ id: 'hearts-exe', name: 'hearts.exe', icon: 'hearts', kind: 'app', app: 'hearts', size: 121 * 1024 }),
+  'pinball-exe': node({ id: 'pinball-exe', name: 'pinball.exe', icon: 'pinball', kind: 'app', app: 'pinball', size: 440 * 1024 }),
+
+  'windows-dir': node({
+    id: 'windows-dir', name: 'WINDOWS', icon: 'folder', kind: 'folder',
+    children: ['notepad-exe', 'calc-exe', 'mspaint-exe', 'explorer-exe', 'winmine-exe', 'sysprops-exe',
+      'write-exe', 'taskmgr-exe', 'control-exe', 'sndrec-exe', 'sndvol-exe'],
+  }),
+  'notepad-exe': node({ id: 'notepad-exe', name: 'notepad.exe', icon: 'notepad', kind: 'app', app: 'notepad', size: 69 * 1024 }),
+  'calc-exe': node({ id: 'calc-exe', name: 'calc.exe', icon: 'calculator', kind: 'app', app: 'calculator', size: 114 * 1024 }),
+  'mspaint-exe': node({ id: 'mspaint-exe', name: 'mspaint.exe', icon: 'paint', kind: 'app', app: 'paint', size: 341 * 1024 }),
+  'explorer-exe': node({ id: 'explorer-exe', name: 'explorer.exe', icon: 'folderOpen', kind: 'app', app: 'explorer', args: { id: 'my-documents' }, size: 1013 * 1024 }),
+  'winmine-exe': node({ id: 'winmine-exe', name: 'winmine.exe', icon: 'minesweeper', kind: 'app', app: 'minesweeper', size: 119 * 1024 }),
+  'sysprops-exe': node({ id: 'sysprops-exe', name: 'sysdm.cpl', icon: 'systemProperties', kind: 'app', app: 'sysprops', size: 300 * 1024 }),
+  'write-exe': node({ id: 'write-exe', name: 'write.exe', icon: 'wordpad', kind: 'app', app: 'wordpad', size: 216 * 1024 }),
+  'taskmgr-exe': node({ id: 'taskmgr-exe', name: 'taskmgr.exe', icon: 'taskManager', kind: 'app', app: 'taskmgr', size: 132 * 1024 }),
+  'control-exe': node({ id: 'control-exe', name: 'control.exe', icon: 'controlPanel', kind: 'app', app: 'controlpanel', size: 98 * 1024 }),
+  'sndrec-exe': node({ id: 'sndrec-exe', name: 'sndrec32.exe', icon: 'audioDevices', kind: 'app', app: 'soundrec', size: 142 * 1024 }),
+  'sndvol-exe': node({ id: 'sndvol-exe', name: 'sndvol32.exe', icon: 'volume', kind: 'app', app: 'volctrl', size: 88 * 1024 }),
+
+  'my-documents': node({
+    id: 'my-documents', name: '我的文档', icon: 'myDocuments', kind: 'folder',
+    children: ['my-pictures', 'my-music', 'my-videos', 'doc-readme'],
+  }),
+  'my-pictures': node({
+    id: 'my-pictures', name: '我的图片', icon: 'myPictures', kind: 'folder',
+    children: ['pic-bluedawn', 'pic-classic', 'pic-dudu', 'pic-wallpaper'],
+  }),
+  'pic-bluedawn': node({ id: 'pic-bluedawn', name: 'Blue Dawn 皮肤.png', icon: 'pictureViewer', kind: 'file', ext: 'png', src: 'img/skins/preview-bluedawn.png', size: 155009, modified: new Date(now - 86400000 * 2) }),
+  'pic-classic': node({ id: 'pic-classic', name: 'Classic 皮肤.png', icon: 'pictureViewer', kind: 'file', ext: 'png', src: 'img/skins/preview-classic.png', size: 61842, modified: new Date(now - 86400000 * 2) }),
+  'pic-dudu': node({ id: 'pic-dudu', name: 'dudu 皮肤.png', icon: 'pictureViewer', kind: 'file', ext: 'png', src: 'img/skins/preview-dudu.png', size: 116379, modified: new Date(now - 86400000 * 4) }),
+  'pic-wallpaper': node({ id: 'pic-wallpaper', name: 'Bliss.jpg', icon: 'pictureViewer', kind: 'file', ext: 'jpg', src: 'img/wallpaper-bliss.jpg', size: 302222, modified: new Date(now - 86400000 * 9) }),
+  'my-music': node({
+    id: 'my-music', name: '我的音乐', icon: 'myMusic', kind: 'folder', children: [],
+  }),
+  'my-videos': node({ id: 'my-videos', name: '我的视频', icon: 'myVideos', kind: 'folder', children: [] }),
+  'doc-readme': node({
+    id: 'doc-readme', name: '新手指南.txt', icon: 'txt', kind: 'file', ext: 'txt', size: 1024,
+    content: '欢迎回到 2001 年。\n\n' +
+      '桌面上的图标双击就能打开：\n' +
+      '  我的电脑 —— 想看 C 盘里装了什么\n' +
+      '  千音爱听   —— 那个能换 143 套皮肤的播放器\n' +
+      '  我的音乐   —— 服务端曲库，双击即播\n' +
+      '  扫雷       —— 别点到雷\n\n' +
+      '窗口右上角三个按钮：最小化、最大化、关闭。\n' +
+      '任务栏最右边是托盘，时钟在右下角。\n',
+  }),
+  'recycle-bin': node({
+    id: 'recycle-bin', name: '回收站', icon: 'recycleEmpty', kind: 'recycle', children: ['trash-1', 'trash-2'],
+  }),
+  // 回收站里预先留两个「删掉的」文件，不然第一眼永远是空的
+  'trash-1': node({
+    id: 'trash-1', name: '旧作业.txt', icon: 'txt', kind: 'file', ext: 'txt', size: 2048,
+    originalParent: 'my-documents', deletedAt: new Date(now - 86400000 * 1.2),
+    content: '语文作业：我的暑假\n\n（这一份写错了，被丢进了回收站。）\n',
+  }),
+  'trash-2': node({
+    id: 'trash-2', name: 'dudu 皮肤 - 副本.png', icon: 'pictureViewer', kind: 'file', ext: 'png',
+    src: 'img/skins/preview-dudu.png', size: 116379,
+    originalParent: 'my-pictures', deletedAt: new Date(now - 86400000 * 2.6),
+  }),
+};
+
+const byId = new Map(Object.entries(tree));
+const parentOf = new Map();
+for (const item of Object.values(tree)) {
+  for (const childId of item.children || []) {
+    byId.set(childId, tree[childId] || byId.get(childId));
+    parentOf.set(childId, item.id);
+  }
+}
+
+// 动态节点（曲库、图片等）也登记进来，供 explorer 用 id 打开
+export function registerNode(item, parentId) {
+  byId.set(item.id, item);
+  if (parentId) {
+    const parent = byId.get(parentId);
+    if (parent && !parent.children.includes(item.id)) parent.children.push(item.id);
+    parentOf.set(item.id, parentId);
+  }
+  return item;
+}
+
+export function getNode(id) { return byId.get(id) || null; }
+
+export function childrenOf(id) {
+  const item = byId.get(id);
+  if (!item) return [];
+  return (item.children || []).map((childId) => byId.get(childId)).filter(Boolean);
+}
+
+export function parentIdOf(id) { return parentOf.get(id) || null; }
+
+export function pathOf(id) {
+  const parts = [];
+  let cursor = id;
+  while (cursor) {
+    const item = byId.get(cursor);
+    if (!item) break;
+    parts.unshift(item.name);
+    cursor = parentOf.get(cursor);
+  }
+  return parts.join('\\');
+}
+
+/** 把服务端曲库挂到「我的音乐」和「共享音乐」下。 */
+export async function loadMusicLibrary() {
+  try {
+    const res = await fetch('/api/music');
+    const data = await res.json();
+    const tracks = data.tracks || data.music || [];
+    const list = tracks.map((track, i) => {
+      const name = track.name || track.title || track.file || `曲目 ${i + 1}`;
+      return registerNode({
+        id: `track-${i}`, name, icon: 'audioFile', kind: 'file', ext: 'mp3',
+        url: track.url || `/media/${encodeURIComponent(track.file || name)}`,
+        size: track.size || 0, modified: new Date(now - 86400000 * (i + 1)),
+        lrc: track.lrc || null,
+      }, 'my-music');
+    });
+    for (const track of list) {
+      registerNode({ ...track, id: `shared-${track.id}` }, 'shared-music');
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export function recycleCount() {
+  return (byId.get('recycle-bin')?.children || []).length;
+}
+
+// ------------------------------------------------------------ 回收站
+const RECYCLE = 'recycle-bin';
+const trash = () => byId.get(RECYCLE);
+
+/** 删除到回收站：从原目录摘下来，记下原来的位置和删除时间。 */
+export function moveToRecycle(id) {
+  const item = byId.get(id);
+  if (!item || id === RECYCLE) return false;
+  const pid = parentOf.get(id);
+  const parent = byId.get(pid);
+  if (!parent || pid === RECYCLE) return false;
+  // 系统盘和回收站本身不许删
+  if (['my-computer', 'drive-c', 'drive-a', 'drive-d'].includes(id)) return false;
+  const idx = parent.children.indexOf(id);
+  if (idx < 0) return false;
+  parent.children.splice(idx, 1);
+  item.originalParent = pid;
+  item.deletedAt = new Date();
+  trash().children.push(id);
+  parentOf.set(id, RECYCLE);
+  bus.emit('fs:change', { type: 'delete', id });
+  return true;
+}
+
+export function restoreFromRecycle(id) {
+  const item = byId.get(id);
+  if (!item) return false;
+  const pid = item.originalParent;
+  const parent = pid ? byId.get(pid) : null;
+  if (!parent) return false;
+  const bin = trash();
+  bin.children = bin.children.filter((c) => c !== id);
+  if (!parent.children.includes(id)) parent.children.push(id);
+  parentOf.set(id, pid);
+  delete item.originalParent;
+  delete item.deletedAt;
+  bus.emit('fs:change', { type: 'restore', id });
+  return true;
+}
+
+export function emptyRecycle() {
+  const bin = trash();
+  if (!bin) return 0;
+  const ids = [...bin.children];
+  for (const id of ids) {
+    const item = byId.get(id);
+    // 文件夹里的东西一起清掉
+    for (const childId of item?.children || []) {
+      byId.delete(childId);
+      parentOf.delete(childId);
+    }
+    byId.delete(id);
+    parentOf.delete(id);
+  }
+  bin.children = [];
+  bus.emit('fs:change', { type: 'empty' });
+  return ids.length;
+}
+
+/** 只删掉回收站里的某几项（右键永久删除单个文件用）。 */
+export function deleteFromRecycle(ids) {
+  const bin = trash();
+  if (!bin) return 0;
+  const list = Array.isArray(ids) ? ids : [ids];
+  let n = 0;
+  for (const id of list) {
+    if (!bin.children.includes(id)) continue;
+    const item = byId.get(id);
+    for (const childId of item?.children || []) {
+      byId.delete(childId);
+      parentOf.delete(childId);
+    }
+    bin.children = bin.children.filter((c) => c !== id);
+    byId.delete(id);
+    parentOf.delete(id);
+    n += 1;
+  }
+  bus.emit('fs:change', { type: 'delete', id: list[0] });
+  return n;
+}
+
+/** 回收站里的条目，带上原位置，给资源管理器当列用。 */
+export function recycleEntries() {
+  return childrenOf(RECYCLE).map((item) => ({
+    ...item,
+    originalPath: item.originalParent ? pathOf(item.originalParent) : '（未知位置）',
+    deletedAt: item.deletedAt || item.modified,
+  }));
+}
