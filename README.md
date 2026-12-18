@@ -17,7 +17,7 @@
 ## 快速开始
 
 ```bash
-cd web-music
+cd windows-xp-web
 node server/index.js          # 或 npm start
 # 浏览器打开 http://localhost:5180
 ```
@@ -31,7 +31,7 @@ node server/index.js          # 或 npm start
 ## 目录
 
 ```
-web-music/
+windows-xp-web/
 ├── server/                  零依赖 Node 服务：解析 .skn、下发素材、静态服务
 │   ├── index.js             HTTP 服务与全部接口
 │   ├── check-skins.js       皮肤解析自检

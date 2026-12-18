@@ -174,12 +174,13 @@ function listMusic() {
       continue;
     }
     const lrcPath = path.join(MUSIC_DIR, stem + '.lrc');
+    // 文件名约定为「歌名 - 歌手」：第一段是歌名，其余拼接为歌手。
     const parts = stem.split(/\s+-\s+/);
     tracks.push({
       name: entry.name,
       url: '/media/' + encodeURIComponent(entry.name),
-      title: parts.length > 1 ? parts.slice(1).join(' - ') : stem,
-      artist: parts.length > 1 ? parts[0] : '',
+      title: parts[0] || stem,
+      artist: parts.length > 1 ? parts.slice(1).join(' - ') : '',
       size: stat.size,
       lrc: fs.existsSync(lrcPath) ? '/media/' + encodeURIComponent(stem + '.lrc') : null,
     });

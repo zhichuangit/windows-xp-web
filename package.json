@@ -1,5 +1,5 @@
 {
-  "name": "qy-music-web",
+  "name": "windows-xp-web",
   "version": "1.0.0",
   "private": true,
   "description": "千音爱听播放器 Web 版：Node 服务端在内存中解析 .skn 皮肤包，前端用单个 canvas 按皮肤配置还原客户端界面",
