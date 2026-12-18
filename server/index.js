@@ -1,5 +1,5 @@
 'use strict';
-// 千音爱听 Web 版 —— 皮肤服务端。
+// windows-xp-web —— 皮肤服务端。
 // 只做两件事：把 .skn 在内存里解析成「皮肤清单 JSON」，以及按需把素材转成 PNG 发出去。
 // 不解压到磁盘、不依赖任何第三方包。
 const http = require('http');
@@ -324,7 +324,7 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log('千音爱听 Web 皮肤服务已启动');
+  console.log('windows-xp-web 皮肤服务已启动');
   console.log(`  地址：http://localhost:${PORT}`);
   console.log(`  皮肤目录：${SKIN_DIR}`);
   console.log(`  音乐目录：${MUSIC_DIR}`);

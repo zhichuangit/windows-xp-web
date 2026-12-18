@@ -7,22 +7,22 @@ let win = null;
 
 const TOPICS = [
   {
-    title: '千音爱听：那个能换皮肤的音乐播放器',
+    title: 'windows-xp-web：那个能换皮肤的音乐播放器',
     icon: 'ttplayer',
     body: [
-      '桌面上的「千音爱听」就是原来的播放器项目，现在跑在一个 XP 窗口里。',
+      '桌面上的「windows-xp-web」就是原来的播放器项目，现在跑在一个 XP 窗口里。',
       '在皮肤面板上点右键：可以换 143 套皮肤、开关均衡器 / 播放列表 / 歌词秀、缩放 75%~150%、切迷你模式。',
       '把音乐文件或整个文件夹拖进窗口，会直接加入列表并从第一首开始播。',
       '空格播放暂停，← → 前后 5 秒，↑ ↓ 调音量，N / P 上下曲，M 静音。',
     ],
-    action: ['打开千音爱听', () => runtime.launch('player')],
+    action: ['打开 windows-xp-web', () => runtime.launch('player')],
   },
   {
     title: '我的电脑 / 我的文档',
     icon: 'myComputer',
     body: [
       '虚拟磁盘里放着「装了哪些程序」的目录树：C:\\WINDOWS 里是记事本、计算器、画图，',
-      'C:\\Program Files\\千音爱听 里是播放器和皮肤目录。',
+      'C:\\Program Files\\windows-xp-web 里是播放器和皮肤目录。',
       '双击文件即可用对应程序打开；「我的音乐」里的曲目双击会直接送进播放器播放。',
     ],
     action: ['打开我的电脑', () => runtime.launch('explorer', { id: 'my-computer' })],

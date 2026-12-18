@@ -50,11 +50,11 @@ const tree = {
   }),
   'moviemk-exe': node({ id: 'moviemk-exe', name: 'moviemk.exe', icon: 'movieMaker', kind: 'app', app: 'moviemaker', size: 8.1 * 1024 * 1024 }),
   'qy-dir': node({
-    id: 'qy-dir', name: '千音爱听', icon: 'folder', kind: 'folder',
+    id: 'qy-dir', name: 'windows-xp-web', icon: 'folder', kind: 'folder',
     children: ['qy-exe', 'qy-skins', 'qy-readme'],
   }),
   'qy-exe': node({
-    id: 'qy-exe', name: '千音爱听.exe', icon: 'ttplayer', kind: 'app', app: 'player',
+    id: 'qy-exe', name: 'windows-xp-web.exe', icon: 'ttplayer', kind: 'app', app: 'player',
     size: 3.6 * 1024 * 1024,
   }),
   'qy-skins': node({
@@ -63,12 +63,12 @@ const tree = {
   'skins-note': node({
     id: 'skins-note', name: '皮肤包说明.txt', icon: 'txt', kind: 'file', ext: 'txt',
     content: '本目录下有 143 套 .skn 皮肤包，按客户端格式原样放在服务器上。\n' +
-      '在千音爱听窗口里点右键 →「皮肤」，即可分页浏览、切换。\n' +
+      '在 windows-xp-web 窗口里点右键 →「皮肤」，即可分页浏览、切换。\n' +
       '皮肤里的位图（BMP/PNG）、Skin.xml、Playlist.xml 全部在服务端内存里解析，不会解压落盘。',
   }),
   'qy-readme': node({
-    id: 'qy-readme', name: '关于千音爱听.txt', icon: 'txt', kind: 'file', ext: 'txt',
-    content: '千音爱听 · Web 版\n\n' +
+    id: 'qy-readme', name: '关于 windows-xp-web.txt', icon: 'txt', kind: 'file', ext: 'txt',
+    content: 'windows-xp-web · Web 版\n\n' +
       '把千千静听时代的 .skn 皮肤原样搬进浏览器：所有面板、按钮、滑杆、\n' +
       '频谱、播放列表和歌词都按皮肤 XML 的坐标画出来。\n\n' +
       '操作：\n' +
@@ -137,7 +137,7 @@ const tree = {
     content: '欢迎回到 2001 年。\n\n' +
       '桌面上的图标双击就能打开：\n' +
       '  我的电脑 —— 想看 C 盘里装了什么\n' +
-      '  千音爱听   —— 那个能换 143 套皮肤的播放器\n' +
+      '  windows-xp-web —— 那个能换 143 套皮肤的播放器\n' +
       '  我的音乐   —— 服务端曲库，双击即播\n' +
       '  扫雷       —— 别点到雷\n\n' +
       '窗口右上角三个按钮：最小化、最大化、关闭。\n' +

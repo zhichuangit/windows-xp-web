@@ -378,7 +378,7 @@ export class PlayerEngine {
   notifyTitle() {
     const track = this.tracks[this.state.currentIndex];
     // 窗口标题只报「程序名 - 曲名」，不把「艺术家 - 曲名」整串再叠一遍。
-    this.onTitle?.(track ? `千音爱听 - ${track.title}` : '千音爱听');
+    this.onTitle?.(track ? `windows-xp-web - ${track.title}` : 'windows-xp-web');
   }
 
   // 系统级媒体控制（蓝牙耳机、键盘多媒体键、锁屏控件）走 MediaSession；
@@ -399,7 +399,7 @@ export class PlayerEngine {
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title: track.title || '未知曲目',
         artist: track.artist || '未知艺术家',
-        album: track.album || '千音爱听',
+        album: track.album || 'windows-xp-web',
         artwork,
       });
     } catch { /* 浏览器不支持 MediaMetadata 时忽略 */ }
@@ -812,7 +812,7 @@ export class PlayerEngine {
 
   getTitle() {
     const track = this.tracks[this.state.currentIndex];
-    if (!track) return '千音爱听 · 请添加音乐';
+    if (!track) return 'windows-xp-web · 请添加音乐';
     return track.artist ? `${track.artist} - ${track.title}` : track.title;
   }
 
@@ -1785,7 +1785,7 @@ export class PlayerEngine {
       { label: '恢复默认布局', run: () => { this.clearSavedLayout(); this.resetLayout(); this.releaseCamera(); this.showToast('已恢复默认布局'); } },
       { sep: true },
       { label: '总在最前', checked: this.state.onTop, run: () => { this.state.onTop = !this.state.onTop; this.applyOnTop(); this.persist(); } },
-      { label: '关于千音爱听', run: () => this.showToast('千音爱听 for Web · 界面按皮肤 Skin.xml 逐像素还原') },
+      { label: '关于 windows-xp-web', run: () => this.showToast('windows-xp-web for Web · 界面按皮肤 Skin.xml 逐像素还原') },
     ];
   }
 

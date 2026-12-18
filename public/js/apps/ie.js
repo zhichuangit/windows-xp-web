@@ -22,7 +22,7 @@ function homePage() {
       <div>
         <h2>试试这些</h2>
         <ul>
-          <li><a data-app="player">打开千音爱听</a>，双击皮肤窗口右键换肤</li>
+          <li><a data-app="player">打开 windows-xp-web</a>，双击皮肤窗口右键换肤</li>
           <li><a data-app="explorer" data-args="my-computer">看看我的电脑里装了什么</a></li>
           <li><a data-app="notepad">写点什么</a></li>
           <li><a data-app="minesweeper">来一局扫雷</a></li>
@@ -117,7 +117,7 @@ export function open(args = {}) {
       { label: '收藏(A)', items: () => [
         { label: '添加到收藏夹(A)...', onClick: () => runtime.launch('notepad', { blank: true }) },
         { separator: true },
-        { label: '千音爱听', icon: 'ttplayer', onClick: () => runtime.launch('player') },
+        { label: 'windows-xp-web', icon: 'ttplayer', onClick: () => runtime.launch('player') },
       ] },
       { label: '工具(T)', items: () => [
         { label: 'Internet 选项(O)...', onClick: () => runtime.launch('sysprops') },

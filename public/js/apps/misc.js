@@ -63,7 +63,7 @@ export function eventviewer() {
     rows: {
       columns: [{ label: '类型', flex: '0 0 90px' }, { label: '日期', flex: '0 0 130px' }, { label: '来源', flex: '0 0 110px' }, { label: '事件' }],
       data: [
-        ['信息', '2001-10-25 09:14:02', 'Application Error', '千音爱听已成功启动'],
+        ['信息', '2001-10-25 09:14:02', 'Application Error', 'windows-xp-web 已成功启动'],
         ['信息', '2001-10-25 09:14:05', 'LoadPerf', '正在加载皮肤包（143 个）'],
         ['警告', '2001-10-25 09:15:41', 'Disk', '磁盘 C: 的可用空间低于 25%'],
         ['信息', '2001-10-25 09:20:11', 'Winlogon', '用户 Administrator 登录成功'],

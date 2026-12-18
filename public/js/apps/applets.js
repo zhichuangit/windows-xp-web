@@ -32,7 +32,7 @@ const pad = (children) => el('div', { style: { padding: '12px 14px', font: '11px
 // ------------------------------------------------------------ 添加或删除程序
 export function addRemove() {
   const PROGRAMS = [
-    { icon: 'ttplayer', name: '千音爱听 5.1', size: '3.62MB', used: '经常使用', date: '2001-10-25' },
+    { icon: 'ttplayer', name: 'windows-xp-web', size: '3.62MB', used: '经常使用', date: '2001-10-25' },
     { icon: 'ie', name: 'Internet Explorer 6', size: '32.4MB', used: '经常使用', date: '2001-8-24' },
     { icon: 'wmp', name: 'Windows Media Player 9 Series', size: '12.8MB', used: '经常使用', date: '2001-10-25' },
     { icon: 'minesweeper', name: '扫雷', size: '119KB', used: '很少使用', date: '2001-8-24' },
@@ -138,7 +138,7 @@ export function fontsApp() {
   const paint = () => {
     const f = FONTS[sel];
     sample.style.fontFamily = `"${f[1]}", serif`;
-    sample.textContent = 'AaBbCc 0123 千音爱听，2001 年 10 月 25 日。';
+    sample.textContent = 'AaBbCc 0123 windows-xp-web，2001 年 10 月 25 日。';
     for (const node of list.children) node.classList.toggle('sel', Number(node.dataset.i) === sel);
   };
   FONTS.forEach((f, i) => {

@@ -290,7 +290,7 @@ export function soundrec() {
 export function outlook() {
   const MAILS = [
     { from: '小明', subject: '周末打星际吗？', date: '2001-10-25 09:12', body: '老地方，网吧三号机。\n记得带软盘，昨天那版地图我拷好了。' },
-    { from: '千音爱听 官方', subject: '恭喜！您的皮肤包已激活', date: '2001-10-25 08:40', body: '亲爱的用户：\n\n您的「Blue Dawn」皮肤包已经激活，共 143 套皮肤可用。\n\n——千音爱听团队' },
+    { from: 'windows-xp-web 官方', subject: '恭喜！您的皮肤包已激活', date: '2001-10-25 08:40', body: '亲爱的用户：\n\n您的「Blue Dawn」皮肤包已经激活，共 143 套皮肤可用。\n\n——windows-xp-web 团队' },
     { from: '妈妈', subject: '记得吃饭', date: '2001-10-24 19:02', body: '冰箱里有排骨。\n别一直对着电脑，眼睛要瞎了。' },
     { from: 'noreply@msn.com', subject: 'Windows XP 使用技巧 10 则', date: '2001-10-24 07:30', body: '1. 按 Win 键可以快速打开开始菜单\n2. ...\n\n（本邮件为 HTML 邮件，显示为纯文本）' },
     { from: '阿May', subject: 'Re: Re: Re: 那张照片', date: '2001-10-23 22:51', body: '哈哈哈你怎么还留着那张！\n下次给你看新的。' },
@@ -391,7 +391,7 @@ export function messenger() {
     { name: '小明（网吧三号机）', status: '在线', reply: ['来了来了', '你先开一局', '这局地图我传你'] },
     { name: '阿May', status: '在线', reply: ['在的', '刚吃完饭', '你那个桌面好好看'] },
     { name: '老爸', status: '离开', reply: ['嗯', '早点睡'] },
-    { name: '千音爱听客服', status: '离线', reply: ['客服离线'] },
+    { name: 'windows-xp-web 客服', status: '离线', reply: ['客服离线'] },
   ];
   let logged = false;
   const wrap = el('div', { style: { flex: '1', display: 'flex', flexDirection: 'column', minHeight: '0' } });
@@ -502,7 +502,7 @@ export function wmp9() {
 
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const paintInfo = () => {
-    info.replaceChildren(el('b', { text: TRACKS[idx].title }), `${TRACKS[idx].artist}　·　千音爱听 · 128 kbps`);
+    info.replaceChildren(el('b', { text: TRACKS[idx].title }), `${TRACKS[idx].artist}　·　windows-xp-web · 128 kbps`);
   };
   const paintList = () => {
     playlist.replaceChildren(...TRACKS.map((tr, i) => el('div', {

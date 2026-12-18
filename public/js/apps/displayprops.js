@@ -110,7 +110,7 @@ export function startScreensaver(kind, opts = {}) {
         font: 'bold 64px "Times New Roman", serif', letterSpacing: '2px',
         color: '#7fd4ff', textShadow: '16px 4px 0 #0b3d6b, 18px 6px 12px rgba(0,0,0,.9)',
       },
-    }, opts.text || '千音爱听');
+    }, opts.text || 'windows-xp-web');
     node.append(label);
     let x = 80; let y = 120; let vx = 1.1; let vy = 0.8;
     const tick = () => {
@@ -152,7 +152,7 @@ export function startScreensaver(kind, opts = {}) {
         position: 'absolute', top: '50%', left: '100%', transform: 'translateY(-50%)',
         font: 'bold 56px "SimHei", sans-serif', color: '#fff', whiteSpace: 'nowrap',
       },
-    }, opts.text || '千音爱听 · 2001');
+    }, opts.text || 'windows-xp-web · 2001');
     node.append(text);
     let x = node.clientWidth;
     const tick = () => {
@@ -201,7 +201,7 @@ export function armIdleSaver() {
   const reset = () => {
     clearTimeout(idleTimer);
     if (kind === 'none') return;
-    idleTimer = setTimeout(() => startScreensaver(kind, { text: localStorage.getItem('qy-xp-saver-text') || '千音爱听' }), Math.max(1, mins) * 60000);
+    idleTimer = setTimeout(() => startScreensaver(kind, { text: localStorage.getItem('qy-xp-saver-text') || 'windows-xp-web' }), Math.max(1, mins) * 60000);
   };
   ['pointermove', 'keydown', 'pointerdown'].forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
   reset();
@@ -214,7 +214,7 @@ export function open() {
   let picked = currentWallpaper();
   let theme = localStorage.getItem(THEME_KEY) || 'blue';
   let saver = localStorage.getItem('qy-xp-saver') || 'none';
-  let saverText = localStorage.getItem('qy-xp-saver-text') || '千音爱听';
+  let saverText = localStorage.getItem('qy-xp-saver-text') || 'windows-xp-web';
   let saverWait = Number(localStorage.getItem('qy-xp-saver-wait') || '10');
 
   // ---------- 桌面

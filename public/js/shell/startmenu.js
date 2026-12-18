@@ -43,7 +43,7 @@ export class StartMenu {
       this.pinnedItem({ icon: 'email', text: '电子邮件', sub: 'Outlook Express', app: 'outlook' }));
 
     const leftItems = [
-      { icon: 'ttplayer', text: '千音爱听', sub: '媒体播放器', app: 'player', bold: true },
+      { icon: 'ttplayer', text: 'windows-xp-web', sub: '媒体播放器', app: 'player', bold: true },
       { icon: 'notepad', text: '记事本', app: 'notepad' },
       { icon: 'wordpad', text: '写字板', app: 'wordpad' },
       { icon: 'paint', text: '画图', app: 'paint' },
@@ -175,7 +175,7 @@ export class StartMenu {
       { separator: true },
       { label: 'Internet Explorer', icon: 'ie', onClick: launch('ie') },
       { label: 'Outlook Express', icon: 'outlook', onClick: launch('outlook') },
-      { label: '千音爱听', icon: 'ttplayer', onClick: launch('player') },
+      { label: 'windows-xp-web', icon: 'ttplayer', onClick: launch('player') },
       { label: 'Windows Media Player', icon: 'wmp', onClick: launch('wmp9') },
       { label: 'Windows Movie Maker', icon: 'movieMaker', onClick: launch('moviemaker') },
       { separator: true },

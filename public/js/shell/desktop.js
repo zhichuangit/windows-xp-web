@@ -11,7 +11,7 @@ const ITEMS = [
   { id: 'my-documents', label: '我的文档', icon: 'myDocuments', app: 'explorer', args: { id: 'my-documents' } },
   { id: 'my-music', label: '我的音乐', icon: 'myMusic', app: 'explorer', args: { id: 'my-music' } },
   { id: 'my-network', label: '我的网络位置', icon: 'myNetwork', app: 'mynetwork' },
-  { id: 'player', label: '千音爱听', icon: 'ttplayer', app: 'player' },
+  { id: 'player', label: 'windows-xp-web', icon: 'ttplayer', app: 'player' },
   { id: 'ie', label: 'Internet Explorer', icon: 'ie', app: 'ie' },
   { id: 'outlook', label: 'Outlook Express', icon: 'outlook', app: 'outlook' },
   { id: 'minesweeper', label: '扫雷', icon: 'minesweeper', app: 'minesweeper' },

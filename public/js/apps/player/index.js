@@ -30,7 +30,7 @@ export async function open(args = {}) {
   win = runtime.wm.open({
     id: 'player',
     appId: 'player',
-    title: '千音爱听',
+    title: 'windows-xp-web',
     icon: 'ttplayer',
     w: 620,
     h: 460,

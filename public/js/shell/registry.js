@@ -57,7 +57,7 @@ const LOADERS = {
 };
 
 export const APP_INFO = {
-  player: { name: '千音爱听', icon: 'ttplayer' },
+  player: { name: 'windows-xp-web', icon: 'ttplayer' },
   explorer: { name: '资源管理器', icon: 'folder' },
   notepad: { name: '记事本', icon: 'notepad' },
   calculator: { name: '计算器', icon: 'calculator' },

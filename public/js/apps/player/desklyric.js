@@ -142,8 +142,8 @@ export class DeskLyric {
     const lines = engine.lyricLines || [];
     const index = engine.lyricIndex;
     const cur = index >= 0 && lines[index] ? lines[index] : null;
-    // 没有歌词时退回曲名（getTitle 带「千音爱听 - 」前缀，桌面歌词上不要这串）
-    const title = cur && cur.text ? cur.text : String(engine.getTitle() || '').replace(/^千音爱听\s*[-－—]\s*/, '');
+    // 没有歌词时退回曲名（getTitle 带「windows-xp-web - 」前缀，桌面歌词上不要这串）
+    const title = cur && cur.text ? cur.text : String(engine.getTitle() || '').replace(/^windows-xp-web\s*[-－—]\s*/, '');
     const next = this.linesMode === 2 && index + 1 < lines.length ? lines[index + 1].text : '';
     // LRC 里的 [翻译] 优先占第二行；没有译文时第二行才用「下一句」
     const trans = cur && cur.translation ? cur.translation : '';
