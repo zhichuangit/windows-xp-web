@@ -237,28 +237,27 @@ function applyWinSize(win, w, h) {
 function ensureTray() {
   if (state.trayBtn) return;
   const tb = runtime.taskbar;
-  if (!tb || !tb.tray) return;
-  const btn = el('button', { class: 'tray-btn qq-tray', title: 'QQ2008' },
-    el('img', { src: iconURL('qq2008', 16), width: 16, height: 16, alt: '' }));
-  btn.addEventListener('click', () => {
-    const win = state.win; if (!win) return;
-    if (win.state !== 'min' && win.wm.active === win) win.minimize();
-    else win.restore();
-  });
-  btn.addEventListener('contextmenu', (e) => {
-    e.preventDefault(); e.stopPropagation();
-    showMenu(e.clientX, e.clientY, [
+  if (!tb || !tb.addTrayIcon) return;
+  const handle = tb.addTrayIcon({
+    id: 'qq',
+    icon: 'qq2008',
+    title: 'QQ2008',
+    className: 'qq-tray',
+    onClick: () => {
+      const win = state.win; if (!win) return;
+      if (win.state !== 'min' && win.wm.active === win) win.minimize();
+      else win.restore();
+    },
+    menu: () => [
       ...STATUS_ORDER.map((id) => ({ label: STATUS[id].label, checked: state.status === id, onClick: () => setStatus(id) })),
       { separator: true },
       { label: '打开主面板', onClick: () => state.win?.restore() },
       { separator: true },
       { label: '退出 QQ2008', onClick: exitApp },
-    ]);
+    ],
   });
-  const clock = tb.clock;
-  if (clock && clock.parentNode) clock.parentNode.insertBefore(btn, clock);
-  else tb.tray.append(btn);
-  state.trayBtn = btn;
+  state.trayBtn = handle.el;
+  state.trayHandle = handle;
   syncTray();
 }
 
@@ -283,7 +282,7 @@ function cleanup() {
   clearTimeout(state.timer); clearTimeout(state.scanTimer);
   for (const chat of Array.from(state.chats.values())) { chat.closed = true; chat.cleanupDoc?.(); chat.win?.close(); }
   state.chats.clear(); state.unread.clear();
-  state.trayBtn?.remove(); state.trayBtn = null;
+  state.trayBtn?.remove(); state.trayBtn = null; state.trayHandle = null;
   state.win = null; state.root = null; state.stage = 'login'; state.query = '';
   state.repaintMain = null; loginPickHook = null;
 }

@@ -23,6 +23,40 @@ let mainMin = false;
 let destroying = false;
 let inited = false;
 let subPos = {};           // 子窗口最后的位置（藏起来再显示时回到原处）
+let trayIcon = null;       // 通知区域的千千静听托盘图标
+
+// 启动后在右下角挂上托盘图标；单击托盘图标显示/收起主窗口，右键是千千静听的托盘菜单
+function addTray() {
+  if (trayIcon || !runtime.taskbar?.addTrayIcon) return;
+  trayIcon = runtime.taskbar.addTrayIcon({
+    id: 'ttplayer',
+    icon: 'ttplayer',
+    title: '千千静听',
+    onClick: () => {
+      if (!win) return;
+      if (win.state !== 'min' && win.wm.active === win) win.minimize();
+      else win.restore();
+    },
+    menu: () => {
+      const e = engine;
+      if (!e) return [];
+      const playing = e.state.playing && !e.audio.paused;
+      return [
+        { label: playing ? '暂停(P)' : '播放(P)', bold: true, onClick: () => e.runAction('toggle') },
+        { label: '停止(S)', onClick: () => e.runAction('stop') },
+        { label: '上一首(B)', onClick: () => e.runAction('prev') },
+        { label: '下一首(N)', onClick: () => e.runAction('next') },
+        { separator: true },
+        { label: '打开文件(O)...', onClick: () => e.runAction('open') },
+        { label: '迷你模式', checked: e.state.compact, onClick: () => e.runAction('compact') },
+        { label: '歌词秀', checked: e.state.showLyric, onClick: () => e.runAction('togglelyric') },
+        { label: '桌面歌词', checked: e.state.deskLyric, onClick: () => e.runAction('desklyric') },
+        { separator: true },
+        { label: '退出千千静听(X)', bold: true, onClick: () => win?.close() },
+      ];
+    },
+  });
+}
 
 const area = () => runtime.wm.workArea();
 
@@ -315,6 +349,8 @@ export async function open(args = {}) {
       }
       wins = {};
       attached.clear();
+      trayIcon?.remove();
+      trayIcon = null;
       engine?.setVisible(false);
       engine?.destroy();
       offTopFocus?.();
@@ -332,7 +368,7 @@ export async function open(args = {}) {
     frameless: true,
     initialTrack: args.track,
     skin: args.skin || new URLSearchParams(location.search).get('skin') || undefined,
-    onTitle: (title) => win?.setTitle(title),
+    onTitle: (title) => { win?.setTitle(title); trayIcon?.setTitle(title); },
     onExit: () => win?.close(),
     onMinimize: () => win?.minimize(),
     onSkinChange: (size) => fit(size),
@@ -379,6 +415,8 @@ export async function open(args = {}) {
     inited = true;
     engine.setActive(win.wm.active === win);
     engine.applyOnTop();
+    addTray();
+    trayIcon?.setTitle(engine.getTitle());
     syncPanels();
   } catch (err) {
     console.error('[player] 初始化失败', err);

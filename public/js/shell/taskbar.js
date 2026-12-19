@@ -40,33 +40,91 @@ export class Taskbar {
 
     this.tray = el('div', { class: 'tray' });
     this.root.append(this.tray);
+    // 程序自己的托盘图标（千千静听、QQ 等）排在系统图标（音量/网络）左边
+    this.trayIcons = el('div', { class: 'tray-icons' });
+    this.tray.append(this.trayIcons);
+
+    const volumeNow = () => Number(localStorage.getItem('xp-volume') ?? '68');
+    const applyVolume = (v) => {
+      const next = Math.max(0, Math.min(100, Math.round(v)));
+      if (next > 0) localStorage.setItem('xp-volume-prev', String(next));
+      localStorage.setItem('xp-volume', String(next));
+      this.volumeBtn.title = `音量：${next}%${next === 0 ? '（静音）' : ''}`;
+      this.volumeBtn.style.opacity = next === 0 ? '.55' : '';
+    };
     this.volumeBtn = el('button', {
       class: 'tray-btn tray-volume',
-      title: `音量：${localStorage.getItem('xp-volume') ?? 68}%`,
+      title: `音量：${volumeNow()}%`,
       onclick: () => this.onOpenApp?.('volctrl'),
-      ondblclick: () => {
-        // 双击静音/取消静音，和真 XP 一样
-        const cur = Number(localStorage.getItem('xp-volume') ?? '68');
-        const next = cur > 0 ? 0 : 68;
-        localStorage.setItem('xp-volume', String(next));
-        this.volumeBtn.title = `音量：${next}%${next === 0 ? '（静音）' : ''}`;
-        this.volumeBtn.style.opacity = next === 0 ? '.55' : '';
-      },
     }, iconImg('volume', 16));
+    this.volumeBtn.style.opacity = volumeNow() === 0 ? '.55' : '';
+    this.volumeBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const cur = volumeNow();
+      const muted = cur === 0;
+      showMenu(e.clientX, e.clientY, [
+        { label: '打开音量控制(O)', bold: true, onClick: () => this.onOpenApp?.('volctrl') },
+        { label: '调整音频属性(A)...', onClick: () => dialog({
+          title: '声音和音频设备 属性',
+          message: `音量\n\n设备音量：${cur}%${muted ? '（已静音）' : ''}\n设备：SoundMAX Integrated Digital Audio\n\n将音量图标放入任务栏：已勾选`,
+          icon: 'volume',
+          buttons: [{ label: '确定', value: true, primary: true }],
+        }) },
+        { separator: true },
+        {
+          label: '静音(M)',
+          checked: muted,
+          onClick: () => {
+            if (muted) applyVolume(Number(localStorage.getItem('xp-volume-prev') ?? '68') || 68);
+            else applyVolume(0);
+          },
+        },
+      ]);
+    });
     this.tray.append(this.volumeBtn);
-    this.tray.append(el('button', {
-      class: 'tray-btn',
+
+    const showNetStatus = () => dialog({
+      title: '本地连接 状态',
+      message: '常规\n状态：已连接上\n持续时间：02:14:38\n速度：100.0 Mbps\n\n活动\n发送：8,204 字节　接收：184,442 字节',
+      icon: 'network',
+      buttons: [{ label: '确定', value: true, primary: true }, { label: '属性(P)', value: 'props' }],
+    }).then((v) => { if (v === 'props') this.onOpenApp?.('netconnections'); });
+    this.networkBtn = el('button', {
+      class: 'tray-btn tray-network',
       title: '本地连接：已连接，速度 100.0 Mbps',
-      onclick: () => dialog({
-        title: '本地连接 状态',
-        message: '常规\n状态：已连接上\n持续时间：02:14:38\n速度：100.0 Mbps\n\n活动\n发送：8,204 字节　接收：184,442 字节',
-        icon: 'network',
-        buttons: [{ label: '确定', value: true, primary: true }, { label: '属性(P)', value: 'props' }],
-      }).then((v) => { if (v === 'props') this.onOpenApp?.('netconnections'); }),
-    }, iconImg('network', 16)));
+      onclick: showNetStatus,
+    }, iconImg('network', 16));
+    this.networkBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showMenu(e.clientX, e.clientY, [
+        { label: '状态(S)', bold: true, onClick: showNetStatus },
+        {
+          label: '修复(P)',
+          onClick: () => dialog({
+            title: '修复本地连接',
+            message: 'Windows 正在修复本地连接...\n\n已清除 DNS 缓存，已重新获取 IP 地址。\n本地连接已恢复连接。',
+            icon: 'network',
+            buttons: [{ label: '确定', value: true, primary: true }],
+          }),
+        },
+        { separator: true },
+        { label: '打开网络连接(O)', onClick: () => this.onOpenApp?.('netconnections') },
+      ]);
+    });
+    this.tray.append(this.networkBtn);
+
     this.clock = el('div', { class: 'clock', title: '' });
     this.tray.append(this.clock);
     this.clock.addEventListener('dblclick', () => this.onOpenApp?.('datetime'));
+    this.clock.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showMenu(e.clientX, e.clientY, [
+        { label: '调整日期/时间(A)', bold: true, onClick: () => this.onOpenApp?.('datetime') },
+      ]);
+    });
 
     // 任务栏空白处右键：XP 的层叠/平铺窗口、显示桌面、任务管理器、属性
     this.root.addEventListener('contextmenu', (e) => {
@@ -83,6 +141,33 @@ export class Taskbar {
     bus.on('window:focus', (win) => this.syncActive(win));
     bus.on('window:title', (win) => this.syncTitle(win));
     bus.on('window:state', (win) => this.syncState(win));
+  }
+
+  // 给正在运行的程序挂一个托盘图标（通知区域左侧那排）：单击/双击回调 + 右键菜单由程序自己给。
+  // 返回句柄，程序退出时调 remove()，换标题调 setTitle()。
+  addTrayIcon({ id = '', icon = 'ttplayer', title = '', className = '', onClick, onDblClick, menu } = {}) {
+    const btn = el('button', {
+      class: `tray-btn app-tray${id ? ` tray-${id}` : ''}${className ? ` ${className}` : ''}`,
+      title,
+    }, iconImg(icon, 16));
+    btn.addEventListener('click', (e) => { e.stopPropagation(); onClick?.(e); });
+    btn.addEventListener('dblclick', (e) => { e.stopPropagation(); if (onDblClick) onDblClick(e); });
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const items = typeof menu === 'function' ? menu() : menu;
+      if (items && items.length) showMenu(e.clientX, e.clientY, items);
+    });
+    this.trayIcons.append(btn);
+    return {
+      el: btn,
+      setTitle: (text) => { btn.title = text; },
+      setIcon: (name) => {
+        const img = btn.querySelector('img');
+        if (img) img.src = iconImg(name, 16).src;
+      },
+      remove: () => btn.remove(),
+    };
   }
 
   // 任务栏右键菜单。层叠/平铺只摆「任务栏上有按钮」的窗口，播放器的附属子窗口不参与。
