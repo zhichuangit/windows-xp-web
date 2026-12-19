@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Windows XP · windows-xp-web</title>
+<link rel="icon" href="icons/xp/32/my-computer.png" />
+<link rel="stylesheet" href="css/xp.css" />
+<link rel="stylesheet" href="css/apps.css" />
+<link rel="stylesheet" href="css/apps-more.css" />
+<link rel="stylesheet" href="css/player.css" />
+<link rel="stylesheet" href="css/player-browser.css" />
+<link rel="stylesheet" href="css/qq2008.css" />
+<link rel="stylesheet" href="css/dnf.css" />
+<link rel="stylesheet" href="css/cf.css" />
+</head>
+<body>
+  <!-- 桌面：壁纸、图标层、窗口层、桌面歌词 -->
+  <div id="desktop" class="desktop">
+    <div id="desktop-icons" class="desktop-icons"></div>
+    <div id="window-layer" class="window-layer"></div>
+    <div id="desktop-lyric" class="desktop-lyric hidden"></div>
+  </div>
+
+  <!-- 任务栏：开始按钮、快速启动、任务按钮、托盘 -->
+  <div id="taskbar" class="taskbar"></div>
+
+  <!-- 全局层：右键菜单、对话框、拖放提示 -->
+  <div id="menu-layer" class="menu-layer"></div>
+  <div id="dialog-layer" class="dialog-layer"></div>
+  <div id="drop-hint" class="drop-hint hidden">松开鼠标，把音乐拖进 windows-xp-web</div>
+
+  <input id="file-picker" type="file" multiple accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac,.opus,.lrc" hidden />
+
+  <script type="module" src="js/shell/main.js"></script>
+</body>
+</html>
