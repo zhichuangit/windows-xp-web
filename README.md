@@ -18,7 +18,7 @@
 
 ```bash
 cd windows-xp-web
-npm run prepare:static        # 把皮肤包、预览图、曲库复制进 public/ 并生成静态索引
+npm run prepare:static        # 把皮肤包、曲库复制进 public/ 并生成静态索引
 npm start                     # 或直接 node tools/serve-static.js
 # 浏览器打开 http://localhost:5180
 ```
@@ -26,28 +26,23 @@ npm start                     # 或直接 node tools/serve-static.js
 **纯静态部署**：执行 `npm run prepare:static` 后，把整个 `public/` 目录上传到任意静态托管（GitHub Pages、Netlify、Vercel、Nginx、对象存储/CDN）即可，不需要 Node 运行时。页面里所有资源都走相对路径，放在子目录下也能正常工作。
 
 - 端口默认 5180，可用 `PORT=8080` 覆盖。
-- 皮肤源目录默认 `server/skins`，音乐源目录默认 `server/music`，构建时可用 `QY_SKIN_DIR` / `QY_MUSIC_DIR` 指向别处（例如直接指向 `../skin`）；构建产物默认写入 `public/skins`、`public/music`，已加入 `.gitignore`。
+- 皮肤源目录默认 `skins/`（不存在时自动兼容旧布局 `server/skins/`），音乐源目录默认 `music/`（兼容 `server/music/`），构建时也可用 `QY_SKIN_DIR` / `QY_MUSIC_DIR` 指向别处（例如直接指向 `../skin`）；构建产物默认写入 `public/skins`、`public/music`，已加入 `.gitignore`。
 - 想直接落到某套皮肤：`http://localhost:5180/?skin=_Classic`（只影响播放器首个皮肤，之后仍按上次选择记忆）。
 - 增删 `.skn` 或歌曲后重新执行 `npm run prepare:static` 即可刷新索引，不再有运行时的扫描/重载接口。
 - 浏览器要求：支持 `DecompressionStream` 的现代浏览器（Chrome 80+ / Edge 80+ / Firefox 113+ / Safari 16.4+）。
-- `server/` 现在只作为构建期工具（生成索引/预览图）和老版本地调试入口保留；`npm run dev:legacy` 是旧的带 API 服务端，静态部署不需要它。
-- 自检皮肤是否能解析：`npm run check`（当前 143 套全部通过）。
+- 仓库里已无任何 Node 后端代码：`tools/build-static.js` 只在构建期做文件复制和文件名扫描，皮肤名称/作者/内容全部由浏览器运行时解析 `.skn` 得到。
 
 ## 目录
 
 ```
 windows-xp-web/
 ├── tools/
-│   ├── build-static.js      静态构建：复制 .skn/预览图/曲库，生成 skins/index.json、music/index.json
+│   ├── build-static.js      静态构建：复制 .skn/曲库，扫描文件名生成 skins/index.json、music/index.json
 │   └── serve-static.js      本地预览用的零依赖静态服务器（支持音频 Range）
-├── server/                  仅构建期与历史兼容使用，静态部署不需要
-│   ├── index.js             旧版带 /api 的服务端（npm run dev:legacy）
-│   ├── check-skins.js       皮肤解析自检
-│   ├── lib/                 Node 版 zip / BMP / PNG / GBK XML / skin 解析（构建脚本复用）
-│   ├── skins/               143 套 .skn 源文件（不入库，用 QY_SKIN_DIR 指向自己的皮肤目录）
-│   └── music/               本地曲库源文件（仅测试音入库）
+├── skins/                   皮肤源目录（143 套 .skn，不入库；旧布局 server/skins/ 仍兼容）
+├── music/                   本地曲库源目录（不入库；旧布局 server/music/ 仍兼容）
 ├── public/
-│   ├── skins/               构建产物：.skn、previews/*.png、index.json（不入库）
+│   ├── skins/               构建产物：.skn、index.json（不入库）
 │   ├── music/               构建产物：音频、歌词、index.json（不入库）
 │   ├── index.html           XP 桌面骨架：桌面 / 窗口层 / 任务栏 / 菜单层 / 对话框层
 │   ├── css/
@@ -143,13 +138,12 @@ pwsh -File tools/import-icons.ps1 -Source <图标目录>
 
 | 文件 | 说明 |
 | --- | --- |
-| `/skins/index.json` | 皮肤列表（构建时生成：id、名称、作者、尺寸、`.skn` 与预览图相对地址） |
+| `/skins/index.json` | 皮肤列表（构建时只扫文件名生成：id、file、`.skn` 相对地址；名称/作者由前端按需从皮肤包读取） |
 | `/skins/<file>.skn` | 原始皮肤包，浏览器用 `skn-parser.js` 现场解压解析（zip store/deflate、GBK/UTF-8 XML、BMP/ICO/PNG 解码、键色抠透明） |
 | `/skins/<file>.skn.xml` | 可选的窗口清单（7 套皮肤有），解析时按需 `fetch` |
-| `/skins/previews/<id>.png` | 构建时生成好的卡片预览图（已做抠色并缩到 260px 宽） |
 | `/music/index.json`、`/music/*` | 静态曲库索引与音频/歌词文件，音频由静态主机按 Range 提供 |
 
-`tools/build-static.js` 只在构建期借用 `server/lib` 生成列表和预览图；页面运行时不请求任何 `/api/` 或 `/media/`。旧版 `server/index.js` 的接口（`/api/health`、`/api/skins`、`/api/skins/rescan`、`/api/skins/:id`、`/preview`、`/asset/:name`、`/reload`、`/api/music`、`/media/:file`）仅保留给 `npm run dev:legacy` 做历史兼容，静态部署不需要。
+`tools/build-static.js` 只做文件复制和文件名扫描，不依赖、也不存在任何 `server/` 后端代码；页面运行时不请求任何 `/api/` 或 `/media/`。打开皮肤菜单时，前端按当前页异步读取每套 `.skn` 里的 `Skin.xml` 补全名称与作者，避免构建期解析。
 
 **关键约束：皮肤包不会解压落盘。** 浏览器在内存里流式解压、解码位图和生成 `ImageBitmap`，切肤后随模型一起释放；磁盘上的 `.skn` 从头到尾保持原样。皮肤卡片预览图在 `public/img/skins/` 也有一份展示用静态图，桌面图标在 `public/icons/xp/`。
 
@@ -163,4 +157,4 @@ pwsh -File tools/import-icons.ps1 -Source <图标目录>
 
 ## 数据来源
 
-皮肤包来自 `QYMusic\skin`，原样复制到 `server/skins`，未做任何修改；解析规则参照 `QYMusic\src`（`skin.cpp`、`ui/skin_place.cpp`、`ui/window_snap.cpp`、`app.cpp`、`lyric_panel.h`、`list_place.cpp`）。图标来自 `windows-xp-icons`（第三方重绘，仅用于本地/演示用途）。
+皮肤包来自 `QYMusic\skin`，原样复制到 `skins/`（旧布局为 `server/skins`），未做任何修改；解析规则参照 `QYMusic\src`（`skin.cpp`、`ui/skin_place.cpp`、`ui/window_snap.cpp`、`app.cpp`、`lyric_panel.h`、`list_place.cpp`）。图标来自 `windows-xp-icons`（第三方重绘，仅用于本地/演示用途）。

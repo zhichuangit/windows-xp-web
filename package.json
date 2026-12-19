@@ -5,9 +5,7 @@
   "description": "windows-xp-web：纯静态的 Windows XP 桌面与千千静听皮肤播放器，浏览器端直接解析 .skn 皮肤包",
   "scripts": {
     "prepare:static": "node tools/build-static.js",
-    "start": "node tools/serve-static.js",
-    "dev:legacy": "node server/index.js",
-    "check": "node server/check-skins.js"
+    "start": "node tools/serve-static.js"
   },
   "engines": {
     "node": ">=18"

@@ -611,8 +611,6 @@ async function decodeImage(bytes, key) {
 }
 
 // ---------------------------------------------------------------- 清单解析
-const PREVIEW_VERSION = 3;
-
 const BUTTON_TAGS = new Set([
   'play', 'pause', 'prev', 'next', 'stop', 'mute', 'open', 'browser',
   'lyric', 'equalizer', 'playlist', 'minimize', 'minimode', 'exit', 'close',
@@ -1032,9 +1030,7 @@ class SkinPackage {
       windows: panels,
       windowRects,
       assets: await this._buildAssetMap(panels),
-      preview: this.entry.preview || '',
       loadNote: 'static',
-      _previewVersion: PREVIEW_VERSION,
     };
     // 清单建好之后释放原始像素缓存：后续按需从 RGBA 转 ImageBitmap。
     return this.manifest;
@@ -1083,6 +1079,30 @@ export function fetchSkinIndex() {
       });
   }
   return indexPromise;
+}
+
+const metaCache = new Map();
+
+// 皮肤菜单按需读取名称/作者：只解压 Skin.xml，不解码任何位图，一页 12 套开销很小。
+export function loadSkinMeta(entry) {
+  const key = entry && entry.id;
+  if (!key) return Promise.reject(new Error('缺少皮肤条目'));
+  if (metaCache.has(key)) return metaCache.get(key);
+  const task = (async () => {
+    const res = await fetch(entry.skn);
+    if (!res.ok) throw new Error('皮肤包读取失败：' + res.status);
+    const zip = new ZipArchive(await res.arrayBuffer());
+    let buf = await zip.read('Skin.xml');
+    if (!buf) buf = await zip.read('skin.xml');
+    if (!buf) throw new Error('包里没有 Skin.xml');
+    const doc = parseXML(decodeText(buf));
+    const root = doc.children.find((c) => c.name === 'skin') || doc.children[0] || { attrs: {} };
+    const base = String(entry.file || entry.id || '').replace(/\.skn$/i, '');
+    return { name: attr(root, 'name') || base, author: attr(root, 'author') || '' };
+  })();
+  metaCache.set(key, task);
+  task.catch(() => metaCache.delete(key));
+  return task;
 }
 
 export async function loadSkinPackage(id, { signal } = {}) {

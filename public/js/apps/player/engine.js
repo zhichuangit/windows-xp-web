@@ -1,6 +1,7 @@
 // 千音爱听引擎：皮肤加载、面板布局、命中测试、播放列表、右键菜单。
 // 原来直接吃整页视口，现在由外壳把一个宿主元素交进来，画布只在自己的窗口里画。
 import { SkinModel, clamp, rgba } from './model.js';
+import { loadSkinMeta } from './skn-parser.js';
 import { Renderer } from './render.js';
 import { AudioEngine } from './audio.js';
 import { parseLRC, lyricIndexAt } from './lyrics.js';
@@ -275,8 +276,8 @@ export class PlayerEngine {
     const want = this.opts.skin
       || (this.settings.skinId && this.skinList.some((s) => s.id === this.settings.skinId) ? this.settings.skinId : null)
       // 首次进入优先用素材最小的 _Classic，秒开；大皮肤留给用户自己挑
-      || (this.skinList.find((s) => s.ok && s.id === '_Classic') || {}).id
-      || (this.skinList.find((s) => s.ok) || {}).id;
+      || (this.skinList.find((s) => s.id === '_Classic') || {}).id
+      || (this.skinList[0] || {}).id;
     // 只有「原样恢复上次用的皮肤」才保留用户开关；?skin= 指定或换了皮肤时按清单重新定开窗状态
     const restoring = !this.opts.skin && this.settings.skinId === want;
     if (want) await this.setSkin(want, true, restoring);
@@ -1943,6 +1944,23 @@ export class PlayerEngine {
     ];
   }
 
+  // 静态索引只含文件名：打开皮肤菜单时，按页从 .skn 里补读名称/作者（只解压 Skin.xml）。
+  hydrateSkinMeta(items) {
+    for (const skin of items) {
+      if (skin.name || skin._metaState) continue;
+      skin._metaState = 'loading';
+      loadSkinMeta(skin).then((meta) => {
+        skin.name = meta.name || String(skin.file || skin.id || '').replace(/\.skn$/i, '');
+        skin.author = meta.author || '';
+        skin._metaState = 'done';
+      }).catch(() => {
+        // 读取失败就退回文件名显示，别让菜单一直停在“加载中”
+        skin.name = String(skin.file || skin.id || '').replace(/\.skn$/i, '');
+        skin._metaState = 'done';
+      });
+    }
+  }
+
   // 皮肤一页 12 套，143 套也能翻完；滚轮同样翻页。
   skinRows() {
     const pageSize = 12;
@@ -1951,28 +1969,34 @@ export class PlayerEngine {
     // 页码和行滚动位置必须分开：共用一个 scroll 时，翻页翻不动（每帧都被行滚动夹住）
     const page = clamp(this.menu.page | 0, 0, pages - 1);
     this.menu.page = page;
+    const start = page * pageSize;
+    const pageItems = list.slice(start, start + pageSize);
+    this.hydrateSkinMeta(pageItems);
+    const nameOf = (skin) => skin.name || String(skin.file || skin.id || '').replace(/\.skn$/i, '');
     // 「梦.破晓」「Short Eye」「TTP Classic」在 143 套里都有重名，光看名字选不出是哪套，
     // 重名的补一个来源后缀（作者或文件名）
     const counts = new Map();
     const authorCounts = new Map();
     for (const skin of list) {
-      counts.set(skin.name, (counts.get(skin.name) || 0) + 1);
-      const key = `${skin.name}\u0000${skin.author || ''}`;
+      const name = nameOf(skin);
+      counts.set(name, (counts.get(name) || 0) + 1);
+      const key = `${name}\u0000${skin.author || ''}`;
       authorCounts.set(key, (authorCounts.get(key) || 0) + 1);
     }
     const labelOf = (skin) => {
-      if ((counts.get(skin.name) || 0) < 2) return skin.name;
-      const authorKey = `${skin.name}\u0000${skin.author || ''}`;
+      const name = nameOf(skin);
+      if ((counts.get(name) || 0) < 2) return name;
+      const authorKey = `${name}\u0000${skin.author || ''}`;
       // 连作者都撞名（HiFi 3.1 / 炫紫神话 各有一对）就只能靠文件名区分
       if ((authorCounts.get(authorKey) || 0) > 1) {
         const base = String(skin.file || skin.id).replace(/\.skn$/i, '');
-        return `${skin.name}（${base}）`;
+        return `${name}（${base}）`;
       }
       const tagText = skin.author || String(skin.file || skin.id).replace(/\.skn$/i, '');
-      return `${skin.name}（${tagText}）`;
+      return `${name}（${tagText}）`;
     };
     const rows = [{ label: '皮肤  ' + (page + 1) + '/' + pages + '（滚轮翻页）', head: true }];
-    for (const skin of list.slice(page * pageSize, page * pageSize + pageSize)) {
+    for (const skin of pageItems) {
       rows.push({
         label: labelOf(skin),
         checked: this.skin && this.skin.id === skin.id,

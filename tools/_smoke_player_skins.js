@@ -3,7 +3,7 @@
 //   · 没有控制台报错/未捕获异常；
 //   · 外壳窗口数量 = 1 主窗 + 各已显示且有尺寸的面板；
 //   · 每扇窗口的大小与 engine.panelSize 一致（不裁切、不留白）；
-// 用法：先 node server/index.js，再 node tools/_smoke_player_skins.js
+// 用法：先 npm run prepare:static && npm start，再 node tools/_smoke_player_skins.js
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +17,7 @@ const getJson = (url) => new Promise((resolve, reject) => {
 });
 
 async function main() {
-  const list = (await getJson(BASE + '/skins/index.json')).skins.filter((s) => s.ok).map((s) => s.id);
+  const list = (await getJson(BASE + '/skins/index.json')).skins.filter((s) => s.ok !== false).map((s) => s.id);
   const profile = path.join(process.env.TEMP || '/tmp', 'player-skins-' + Date.now());
   const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio',

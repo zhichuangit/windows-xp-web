@@ -2,13 +2,12 @@ node_modules/
 *.log
 .DS_Store
 
-# 皮肤包：和仓库根的 skin/ 逐字节相同（294 个），不在仓库里存第二份。
-# 首次运行前拷一份进来，或直接用环境变量指向仓库那份：
-#   xcopy ..\skin server\skins /E /I
-#   set QY_SKIN_DIR=..\skin
+# 皮肤源目录：.skn 皮肤包体积大且第三方版权，不入库。
+# 默认放到仓库根的 skins/；旧布局的 server/skins/ 仍兼容。也可用 QY_SKIN_DIR 指向别处。
+skins/
 server/skins/
 
-# 纯静态构建产物：由 npm run prepare:static 从 server/skins、server/music 复制生成，不入库
+# 纯静态构建产物：由 npm run prepare:static 复制生成，不入库
 public/skins/
 public/music/
 
@@ -21,7 +20,9 @@ docs/refs/cf/
 docs/refs/dnf/
 docs/refs/_crops/
 
-# 本地曲库素材：仅测试音入库，其余歌曲不随仓库提交（可放到本目录或用 QY_MUSIC_DIR 指向别处）
+# 本地曲库源素材：默认放仓库根的 music/（旧布局 server/music/ 仍兼容），构建时复制进 public/music/。
+# 测试音之前入库的位置仍保留忽略规则。
+music/
 server/music/*
 !server/music/千音爱听 - 测试音.lrc
 !server/music/千音爱听 - 测试音.wav
