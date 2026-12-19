@@ -113,10 +113,9 @@ function clearTimers() {
   if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
   state.b = null; state.connecting = false; state.ready = false;
 }
+// 不使用 toast 浮层提示；仅记录到控制台，避免打断界面。
 function toast(text) {
-  if (!state.root) return;
-  const t = el('div', { class: `cf-toast${state.stage === 'login' ? ' low' : state.stage === 'lobby' ? ' bot' : ''}`, text });
-  state.root.append(t); setTimeout(() => t.remove(), 1950);
+  console.info('[CF]', text);
 }
 let ac = null;
 function actx() { try { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; if (!ac) ac = new C(); if (ac.state === 'suspended') ac.resume(); return ac; } catch { return null; } }

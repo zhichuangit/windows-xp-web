@@ -151,7 +151,6 @@ export class PlayerEngine {
     clearTimeout(this.moveRafTimer);
     clearTimeout(this.hiddenTimer);
     this.hiddenTimer = 0;
-    clearTimeout(this.toastTimer);
     clearTimeout(this._persistTimer);
     if (this.ticker) clearInterval(this.ticker);
     this.ticker = null;
@@ -176,7 +175,6 @@ export class PlayerEngine {
   async init() {
     this.stage = this.host.querySelector('.player-stage');
     this.canvas = this.host.querySelector('.player-canvas');
-    this.toastNode = this.host.querySelector('.player-toast');
     if (!this.stage || !this.canvas) throw new Error('播放器宿主缺少 stage/canvas');
     this.deskLyricNode = document.getElementById('desktop-lyric');
     // 右键菜单画在铺满视口的独立画布上：菜单本来就允许超出窗口边界，
@@ -2752,12 +2750,9 @@ export class PlayerEngine {
     });
   }
 
-  showToast(text, ms) {
-    if (!this.toastNode) return;
-    this.toastNode.textContent = text;
-    this.toastNode.classList.add('show');
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.toastNode.classList.remove('show'), ms || 1800);
+  // 不使用 toast 浮层提示；保留接口仅记录日志，避免各调用点直接静默丢失原因。
+  showToast(text) {
+    console.info('[千千静听]', text);
   }
 
   // 拖音量/滚轮调音量会每帧触发一次 persist，同步写 localStorage 会卡住主线程。

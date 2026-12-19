@@ -41,10 +41,9 @@ function clearTimers() {
   state.dialog = null;
   if (state.f && state.f.cleanup) { state.f.cleanup.forEach((fn) => { try { fn(); } catch {} }); state.f.cleanup = []; }
 }
+// 不使用 toast 浮层提示；仅记录到控制台，避免打断界面。
 function toast(text) {
-  const t = el('div', { class: 'dnf-toast', text });
-  state.root.append(t);
-  setTimeout(() => t.remove(), 1900);
+  console.info('[DNF]', text);
 }
 
 // ------------------------------------------------------------------ 音效（WebAudio 合成）

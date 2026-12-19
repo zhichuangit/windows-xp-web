@@ -322,7 +322,7 @@ export async function open(args = {}) {
 
   const host = document.createElement('div');
   host.className = 'player-app';
-  host.innerHTML = '<div class="player-stage"><canvas class="player-canvas"></canvas></div><div class="player-toast"></div>';
+  host.innerHTML = '<div class="player-stage"><canvas class="player-canvas"></canvas></div>';
 
   win = runtime.wm.open({
     id: 'player',

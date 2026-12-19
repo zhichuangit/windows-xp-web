@@ -35,24 +35,3 @@
 }
 .player-menu-layer.on { display: block; pointer-events: auto; }
 
-/* 临时提示：只出现在播放器窗口内部 */
-.player-toast {
-  position: absolute;
-  left: 50%;
-  bottom: 10px;
-  transform: translateX(-50%);
-  max-width: 80%;
-  padding: 4px 10px;
-  border: 1px solid rgba(150, 200, 255, 0.35);
-  border-radius: 3px;
-  background: rgba(8, 16, 30, 0.9);
-  color: #dcecff;
-  font: 12px/1.5 var(--xp-font);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.18s;
-}
-.player-toast.show { opacity: 1; }
