@@ -27,6 +27,7 @@ npm start                     # 或直接 node tools/serve-static.js
 
 - 端口默认 5180，可用 `PORT=8080` 覆盖。
 - 皮肤源目录默认 `skins/`，音乐源目录默认 `music/`，构建时也可用 `QY_SKIN_DIR` / `QY_MUSIC_DIR` 指向别处（例如直接指向 `../skin`）；构建产物默认写入 `public/skins`、`public/music`，已加入 `.gitignore`。
+- **在线音乐**：`音乐窗` 页签展示独立在线曲库与歌单，与 `本地管理` 的本地音乐完全分开（独立队列，不写入本地曲库）。在线曲库由 `node tools/import-online-music.js` 从本地 `H:\2000首歌` 的华语区块筛选歌名含中文的曲目，转码为 48kHz 双声道 Opus（`.ogg`，20kbps VBR），输出到 `online-music/`（不入库，构建时原样复制进 `public/online-music/`）；可用 `QY_ONLINE_SRC`、`QY_ONLINE_OUT`、`QY_ONLINE_DIR` 覆盖源/输出目录。
 - 想直接落到某套皮肤：`http://localhost:5180/?skin=_Classic`（只影响播放器首个皮肤，之后仍按上次选择记忆）。
 - 增删 `.skn` 或歌曲后重新执行 `npm run prepare:static` 即可刷新索引，不再有运行时的扫描/重载接口。
 - 浏览器要求：支持 `DecompressionStream` 的现代浏览器（Chrome 80+ / Edge 80+ / Firefox 113+ / Safari 16.4+）。
@@ -37,13 +38,16 @@ npm start                     # 或直接 node tools/serve-static.js
 ```
 windows-xp-web/
 ├── tools/
-│   ├── build-static.js      静态构建：复制 .skn/曲库，扫描文件名生成 skins/index.json、music/index.json
+│   ├── build-static.js      静态构建：复制 .skn/本地曲库/在线曲库，生成 skins、music、online-music 索引
+│   ├── import-online-music.js 从本地源目录筛选华语歌曲、压缩为 Opus 并生成在线歌单索引
 │   └── serve-static.js      本地预览用的零依赖静态服务器（支持音频 Range）
 ├── skins/                   皮肤源目录（143 套 .skn，不入库）
 ├── music/                   本地曲库源目录（不入库）
+├── online-music/            在线曲库源目录（转码产物，不入库）
 ├── public/
 │   ├── skins/               构建产物：.skn、index.json（不入库）
-│   ├── music/               构建产物：音频、歌词、index.json（不入库）
+│   ├── music/               构建产物：本地音频、歌词、index.json（不入库）
+│   ├── online-music/        构建产物：在线 Opus 音频、index.json（不入库）
 │   ├── index.html           XP 桌面骨架：桌面 / 窗口层 / 任务栏 / 菜单层 / 对话框层
 │   ├── css/
 │   │   ├── xp.css           Luna 蓝主题外壳：窗口、标题栏、任务栏、开始菜单、菜单、对话框
