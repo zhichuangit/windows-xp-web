@@ -973,14 +973,20 @@ export class Renderer {
     if (fill) {
       ctx.save();
       ctx.beginPath();
-      if (opts.vertical) {
-        const top = opts.centerOut ? mapped.y + mapped.h / 2 - ((mapped.h / 2) * ratio) : knobY;
-        ctx.rect(track.x, top, track.w, mapped.y + mapped.h - top);
-      } else if (opts.centerOut) {
-        const half = mapped.w / 2;
-        const x0 = mapped.x + half - half * ratio;
-        ctx.rect(x0, track.y, half * ratio, track.h);
-        ctx.rect(mapped.x + half, track.y, half * ratio, track.h);
+      if (opts.centerOut) {
+        // 居中滑杆（均衡器各频段/前级、平衡）：填充只从 0 点（中心）画到滑块，
+        // 不能从底端画满整条，也不能左右对称同时填。
+        if (opts.vertical) {
+          const cy = mapped.y + mapped.h / 2;
+          const top = Math.min(cy, knobY);
+          ctx.rect(track.x, top, track.w, Math.abs(knobY - cy));
+        } else {
+          const cx = mapped.x + mapped.w / 2;
+          const left = Math.min(cx, knobX);
+          ctx.rect(left, track.y, Math.abs(knobX - cx), track.h);
+        }
+      } else if (opts.vertical) {
+        ctx.rect(track.x, knobY, track.w, mapped.y + mapped.h - knobY);
       } else {
         ctx.rect(mapped.x, track.y, Math.max(0, knobX - mapped.x), track.h);
       }

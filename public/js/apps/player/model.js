@@ -286,9 +286,10 @@ function framesReallyDiffer(image) {
     const data = ctx.getImageData(0, 0, image.w, image.h).data;
     const fw = Math.floor(image.w / 4);
     let diff = 0;
-    // 隔行隔列抽样就够了，这里只判断「四段是否同一张图」
-    for (let y = 0; y < image.h; y += 2) {
-      for (let x = 0; x < fw; x += 2) {
+    // 必须逐像素比较：TTP Classic 的 mute.bmp 静音红叉只有 1px 宽，隔行隔列抽样
+    // 刚好全部跳过，会被误判成单态图，整条 52px 的四态图叠到 13px 槽位上。
+    for (let y = 0; y < image.h; y += 1) {
+      for (let x = 0; x < fw; x += 1) {
         const a = (y * image.w + x) * 4;
         for (let f = 1; f < 4; f += 1) {
           const b = (y * image.w + x + f * fw) * 4;
