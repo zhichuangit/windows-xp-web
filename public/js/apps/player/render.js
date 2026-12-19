@@ -1211,10 +1211,16 @@ export class Renderer {
     const listEl = skin.el(layout, 'playlist');
     if (!listEl || !listEl.rect) return;
     const body = skin.mapRect(layout, listEl.rect, panel);
-    // 左侧歌单栏（照原版播放列表窗）：窄窄一列，默认列表与各在线音乐仓歌单并列。
-    const sidebarW = Math.min(104, Math.max(76, Math.round(body.w * 0.32)));
+    // 左侧歌单栏（照 QYMusic app.cpp 的 DrawPlaylists）：
+    // 固定 80px（body 太窄时最多占一半）；右侧用皮肤自带的 scrollbar_bar.bmp 竖条图当分隔线，
+    // 竖条正中画收起/展开三角；歌单行是紧凑的单行文字清单，激活行=主题色淡底+左侧 2px 亮条。
+    const sideCollapsed = !!app.state.sidebarCollapsed;
+    const sidebarW = sideCollapsed ? 0 : Math.min(80, body.w * 0.5);
+    const dividerW = 5;
     const sideRect = { x: body.x, y: body.y, w: sidebarW, h: body.h };
-    const listRect = { x: body.x + sidebarW + 1, y: body.y, w: Math.max(20, body.w - sidebarW - 1), h: body.h };
+    const dividerX = body.x + sidebarW;
+    const listX = dividerX + 1 + dividerW + 1;
+    const listRect = { x: listX, y: body.y, w: Math.max(24, body.x + body.w - 2 - listX), h: body.h };
 
     const colors = skin.colors.list;
     const ctx = this.ctx;
@@ -1259,47 +1265,108 @@ export class Renderer {
     const selectText = colors.selText ? rgba(colors.selText) : highlight;
     const accent = rgba(skin.palette.accent);
 
-    // —— 左侧歌单栏 ——
-    ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.12)';
-    ctx.fillRect(sideRect.x, sideRect.y, sideRect.w, sideRect.h);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillRect(sideRect.x + sideRect.w, sideRect.y, 1, sideRect.h);
-    ctx.restore();
+    // —— 左侧歌单栏：不铺额外底色，沿用皮肤列表底板 ——
     {
+      // 分隔线：QYMusic 用皮肤里的 scrollbar_bar.bmp 横向压成 5px、纵向拉满内容区。
+      // 注意有的皮肤里这张图是横向滚动条（宽大于高），竖着拉会变成一道白板；
+      // 只认竖向素材（如 Thebes 8×48、TTP Classic 9×57），其余走 1px 半透明线回退。
+      const dividerRaw = skin.image('scrollbar_bar.bmp') || skin.image('scrollbar_bar.png') || skin.image('scrollbar_bar');
+      const divider = dividerRaw && dividerRaw.img && (dividerRaw.h || 0) > (dividerRaw.w || 0) ? dividerRaw : null;
+      const divH = Math.max(0, body.h - 2);
+      if (divider && divider.img && divH > 0) {
+        ctx.drawImage(divider.img, dividerX, body.y + 1, dividerW, divH);
+      } else if (divH > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.23)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(dividerX + 0.5, body.y + 1);
+        ctx.lineTo(dividerX + 0.5, body.y + body.h - 1);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 竖条正中的收起/展开三角（QYMusic：展开时尖端朝左，收起时朝右）。
+      const tcx = dividerX + dividerW * 0.5;
+      const tcy = body.y + body.h * 0.5;
+      const mark = colors.text || [30, 52, 74];
+      ctx.save();
+      ctx.fillStyle = rgba([mark[0] * 0.45, mark[1] * 0.45, mark[2] * 0.45], 1);
+      ctx.beginPath();
+      if (sideCollapsed) {
+        ctx.moveTo(tcx - 2, tcy - 6);
+        ctx.lineTo(tcx - 2, tcy + 6);
+        ctx.lineTo(tcx + 2.5, tcy);
+      } else {
+        ctx.moveTo(tcx + 2, tcy - 6);
+        ctx.lineTo(tcx + 2, tcy + 6);
+        ctx.lineTo(tcx - 2.5, tcy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      this.pushHit({ kind: 'plist-collapse', x: dividerX - 1, y: Math.round(tcy - 10), w: dividerW + 2, h: 20 });
+
+      // 歌单清单：sideRowH = max(17, listPx + 8)，行高紧凑，只有激活行高亮并滚动长名字。
       const order = (Array.isArray(app.playlistOrder) && app.playlistOrder.length) ? app.playlistOrder : ['default'];
-      const sideRowH = Math.max(24, Math.min(rowH, 28));
-      const sidePx = Math.max(11, px - 1);
-      let sy = sideRect.y;
-      for (const pid of order) {
+      const sideRowH = Math.max(17, px + 8);
+      const sidePx = Math.max(9, px);
+      const childRows = sideCollapsed ? 0 : Math.max(0, Math.floor((sideRect.h - 3) / sideRowH));
+      const maxSideScroll = Math.max(0, order.length - childRows);
+      let sideScroll = clamp(Math.floor(Number(app.sidebarScroll) || 0), 0, maxSideScroll);
+      // 当前激活的歌单必须始终露在左栏可见范围内（新建歌单/刷新恢复时自动滚到它）。
+      const activeSideIdx = order.indexOf(app.playlistViewId);
+      if (activeSideIdx >= 0 && childRows > 0
+        && (activeSideIdx < sideScroll || activeSideIdx >= sideScroll + childRows)) {
+        sideScroll = clamp(activeSideIdx < sideScroll ? activeSideIdx : activeSideIdx - childRows + 1, 0, maxSideScroll);
+      }
+      app.sidebarScroll = sideScroll;
+      app.listSidebarGeo = {
+        x: sideRect.x, y: sideRect.y, w: sideRect.w, h: sideRect.h,
+        rowH: sideRowH, rows: childRows, maxScroll: maxSideScroll,
+      };
+      const sideSelectBg = colors.select || skin.palette.accent;
+      for (let r = 0; r < childRows; r++) {
+        const idx = sideScroll + r;
+        const pid = order[idx];
         const pv = app.playlistViews && app.playlistViews[pid];
         if (!pv) continue;
-        if (sy + sideRowH > sideRect.y + sideRect.h + 1) break;
         const active = app.playlistViewId === pid;
-        const hovered = app.pointer.hoverTag === 'plist:' + pid;
-        const item = { x: sideRect.x + 2, y: sy + 1, w: sideRect.w - 5, h: sideRowH - 2 };
+        const item = {
+          x: sideRect.x + 1,
+          y: sideRect.y + 2 + r * sideRowH,
+          w: sideRect.w - 5,
+          h: sideRowH - 1,
+        };
         if (active) {
           this.roundRect(item.x, item.y, item.w, item.h, 2);
-          ctx.fillStyle = rgba(skin.palette.accent, 92 / 255);
+          ctx.fillStyle = rgba(sideSelectBg, 70 / 255);
           ctx.fill();
-        } else if (hovered) {
-          this.roundRect(item.x, item.y, item.w, item.h, 2);
-          ctx.fillStyle = 'rgba(255,255,255,0.10)';
+          // 激活行左侧 2px 亮条（alpha 230）
+          this.roundRect(item.x, item.y + 2, 2, Math.max(1, item.h - 4), 1);
+          ctx.fillStyle = rgba(skin.palette.accent, 230 / 255);
           ctx.fill();
         }
+        const textX = item.x + 6;
+        const textW = Math.max(8, item.w - 8);
         ctx.save();
+        ctx.beginPath();
+        ctx.rect(textX, item.y, textW, item.h);
+        ctx.clip();
         ctx.font = `${sidePx}px ${fontStack(face)}`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.beginPath();
-        ctx.rect(item.x + 3, item.y, item.w - 6, item.h);
-        ctx.clip();
         ctx.fillStyle = active ? highlight : textColor;
-        const label = pv.name;
-        ctx.fillText(this.clipText(label, item.w - 8), item.x + 5, item.y + item.h / 2);
+        const label = pv.name || '';
+        const labelW = ctx.measureText(label).width;
+        if (active && labelW > textW) {
+          const off = marqueeOffset(labelW, textW, app.clock, 0.9, 24, idx * 0.6);
+          ctx.fillText(label, textX - off, item.y + item.h / 2);
+        } else {
+          ctx.fillText(this.clipText(label, textW), textX, item.y + item.h / 2);
+        }
         ctx.restore();
-        this.pushHit({ kind: 'plist', id: pid, x: item.x, y: item.y, w: item.w, h: Math.max(20, item.h + 2) });
-        sy += sideRowH;
+        this.pushHit({ kind: 'plist', id: pid, x: item.x, y: item.y, w: item.w, h: item.h });
       }
     }
 

@@ -85,6 +85,7 @@ export class PlayerEngine {
       activePreset: '默认',
       // 千千静听默认显示「已播放时间」，点一下时间才切成剩余时间
       showRemaining: false,
+      sidebarCollapsed: false,
     };
     this.audio = new AudioEngine();
     // 本地默认播放列表：music/index.json + 用户从磁盘添加的文件；在线音乐：music-stores.json 注册的多个音乐仓。
@@ -367,6 +368,7 @@ export class PlayerEngine {
       onTop: this.settings.onTop === true,
       deskLyric: this.settings.deskLyric === true,
       showRemaining: this.settings.showRemaining === true,
+      sidebarCollapsed: this.settings.sidebarCollapsed === true,
     });
     // 桌面歌词的显示参数（字号/行数/卡拉OK/锁定/置顶/位置）都由视图自己持有，
     // 这里只把存档塞回 settings，视图创建时自然读到。
@@ -449,6 +451,7 @@ export class PlayerEngine {
     // 本地默认歌单的滚动位置先记下来
     this.viewScrolls.default = clamp(Number(this.settings.scroll) || 0, 0, Math.max(0, this.tracks.length - 1));
     this.state.scroll = this.viewScrolls.default;
+    this.sidebarScroll = Math.max(0, Math.floor(Number(this.settings.sidebarScroll) || 0));
     const savedScrolls = this.settings.playlistScrolls && typeof this.settings.playlistScrolls === 'object'
       ? this.settings.playlistScrolls : {};
     for (const [key, val] of Object.entries(savedScrolls)) {
@@ -2780,6 +2783,11 @@ export class PlayerEngine {
     this.pointer.y = y;
     this.pointer.down = { x, y, hit, moved: false, clientX: e.clientX, clientY: e.clientY };
     if (!hit) return;
+    if (hit.kind === 'plist-collapse') {
+      this.state.sidebarCollapsed = !this.state.sidebarCollapsed;
+      this.persistSoon();
+      return;
+    }
     if (hit.kind === 'plist') { this.showPlaylistView(hit.id); return; }
     if (hit.kind === 'button') { this.pointer.pressedTag = hit.tag; return; }
     if (hit.kind === 'seek' || hit.kind === 'volume' || hit.kind === 'slider') {
@@ -2916,7 +2924,7 @@ export class PlayerEngine {
     if (tag !== this.pointer.hoverTag) this.pointer.hoverTag = tag;
     this.pointer.hoverRow = hit && hit.kind === 'row' ? hit.index : null;
     const wantCursor = hit && (hit.kind === 'seek' || hit.kind === 'volume' || hit.kind === 'slider'
-      || hit.kind === 'visual' || hit.kind === 'plist' || hit.kind === 'row') ? 'pointer' : 'default';
+      || hit.kind === 'visual' || hit.kind === 'plist' || hit.kind === 'plist-collapse' || hit.kind === 'row') ? 'pointer' : 'default';
     const cv = this.curTarget()?.canvas;
     if (cv && cv.style.cursor !== 'move' && cv.style.cursor !== wantCursor) cv.style.cursor = wantCursor;
   }
@@ -3002,6 +3010,17 @@ export class PlayerEngine {
     const unit = e.deltaMode === 1 ? 1 : e.deltaMode === 2 ? 5 : 40;
     const raw = (e.deltaY / unit) || (e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0);
     const steps = e.deltaY > 0 ? Math.max(1, Math.round(raw)) : Math.min(-1, Math.round(raw));
+    // 指针在左侧歌单栏上滚轮时滚动歌单清单（照 QYMusic：左栏滚列表，右侧才滚曲目）
+    const sgeo = this.listSidebarGeo;
+    if (hit && hit.panel === 'playlist' && sgeo && sgeo.w > 0
+      && x >= sgeo.x && x <= sgeo.x + sgeo.w && y >= sgeo.y && y <= sgeo.y + sgeo.h) {
+      const next = clamp((this.sidebarScroll || 0) + (steps || 1), 0, Math.max(0, sgeo.maxScroll || 0));
+      if (next !== this.sidebarScroll) {
+        this.sidebarScroll = next;
+        this.persistSoon();
+      }
+      return;
+    }
     if (hit && (hit.panel === 'playlist' || hit.kind === 'row' || hit.kind === 'scrollthumb'
       || hit.kind === 'scrollup' || hit.kind === 'scrolldown')) {
       const rows = Math.max(1, this.listRows || 8);
@@ -3499,6 +3518,8 @@ export class PlayerEngine {
       blur: this.state.blur,
       playMode: this.state.playMode,
       showRemaining: !!this.state.showRemaining,
+      sidebarCollapsed: !!this.state.sidebarCollapsed,
+      sidebarScroll: Math.max(0, Math.floor(Number(this.sidebarScroll) || 0)),
       onTop: !!this.state.onTop,
       deskLyric: !!this.state.deskLyric,
       // 桌面歌词的观感参数：字号/行数/卡拉OK/锁定/置顶/位置，全部落盘
