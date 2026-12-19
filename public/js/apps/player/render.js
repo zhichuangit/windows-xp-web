@@ -685,6 +685,78 @@ export class Renderer {
 
   // 画一个图标位：贴图优先，其次客户端真正的程序图标，最后才是内置音符。
   // 位置写成 500,500,500,500 或 -50,-50 这类窗口外坐标的（表示“不用这个槽”）直接跳过。
+  // 有些皮肤（如「炫紫神话」）把「千千静听」标题直接烙在题图背景里。
+  // 这类皮肤的 icon 槽位若因坐标差异落到标题上，图标就会压在字中间；
+  // 在背景里找到烘焙标题的实际范围，把 icon 摆到标题左侧，避免遮挡。
+  bakedTitleBox(layout, el) {
+    if (!layout || !el || !el.rect) return null;
+    if (layout !== this.app.skin.layout('player')) return null;
+    if (layout.resize) return null;
+    const bg = this.app.skin.image(layout.background);
+    if (!bg || !bg.w || !bg.h) return null;
+    if (!this.bakedTitleCache) this.bakedTitleCache = new Map();
+    const key = `${layout.background}|${bg.w}x${bg.h}|${el.rect.top}-${el.rect.bottom}`;
+    if (this.bakedTitleCache.has(key)) return this.bakedTitleCache.get(key);
+    if (!this.bgPixelCache) this.bgPixelCache = new Map();
+    let entry = this.bgPixelCache.get(bg.img);
+    if (!entry) {
+      const c = document.createElement('canvas');
+      c.width = bg.w; c.height = bg.h;
+      const cx = c.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(bg.img, 0, 0);
+      entry = cx;
+      this.bgPixelCache.set(bg.img, entry);
+    }
+    const y0 = clamp(Math.floor(el.rect.top) - 2, 0, bg.h - 1);
+    const y1 = clamp(Math.ceil(el.rect.bottom) + 2, y0 + 1, bg.h);
+    const x0 = 1;
+    const x1 = clamp(Math.round(bg.w * 0.58), x0 + 1, bg.w);
+    const w = x1 - x0;
+    const h = y1 - y0;
+    let data;
+    try { data = entry.getImageData(x0, y0, w, h).data; } catch {
+      this.bakedTitleCache.set(key, null);
+      return null;
+    }
+    const lum = new Float32Array(w * h);
+    let sum = 0;
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+      const v = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+      lum[p] = v; sum += v;
+    }
+    const mean = sum / (w * h);
+    const thr = Math.max(72, mean + 48);
+    let minX = w, maxX = -1, minY = h, maxY = -1, bright = 0, transitions = 0;
+    const colHits = new Uint16Array(w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const v = lum[y * w + x];
+        if (v > thr) {
+          bright++;
+          colHits[x]++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        if (x > 0 && Math.abs(v - lum[y * w + x - 1]) > 55) transitions++;
+      }
+    }
+    // 文字的特征：亮像素稀疏（不是整片高光），但横向跳变多、分布多列。
+    let cols = 0;
+    for (let x = 0; x < w; x++) if (colHits[x] >= 2) cols++;
+    const bx = x0 + minX;
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    const fill = bw > 0 && bh > 0 ? bright / (bw * bh) : 0;
+    const textLike = bright >= 34 && cols >= 8 && transitions >= 28
+      && bx >= 12 && bw >= 18 && bw <= 72 && bh >= 8 && bh <= 15
+      && fill >= 0.12 && fill <= 0.42;
+    const out = textLike ? { x: bx, y: y0 + minY, w: bw, h: bh } : null;
+    this.bakedTitleCache.set(key, out);
+    return out;
+  }
+
   drawIconSlot(layout, panel, el) {
     if (!el || !el.rect) return false;
     const r = el.rect;
@@ -693,6 +765,15 @@ export class Renderer {
     const skin = this.app.skin;
     const box = skin.mapRect(layout, r, panel);
     if (box.w < 4 || box.h < 4) return false;
+    // 背景自带标题时，图标固定在标题左边，不能压住文字。
+    const title = this.bakedTitleBox(layout, el);
+    if (title) {
+      const gap = 4;
+      const tx = title.x - gap - box.w;
+      if (tx < 1) return false;
+      box.x = tx;
+      box.y = title.y + title.h / 2 - box.h / 2;
+    }
     const ctx = this.ctx;
     const image = this.iconImageOf(skin, el);
     if (image) {
