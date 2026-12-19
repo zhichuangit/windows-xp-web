@@ -404,15 +404,13 @@ img { -webkit-user-drag: none; user-select: none; }
   align-items: center;
   gap: 5px;
   padding: 0 7px 0 5px;
-  border: 1px solid #0f3f9e;
+  border: 1px solid #1a4eb4;
   border-radius: 3px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0, rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.08) 100%),
-    linear-gradient(180deg, #5da3f2 0%, #3b86e8 10%, #2f76dc 55%, #2566cb 88%, #1d57b8 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(0, 0, 0, 0.16), 0 1px 0 rgba(0, 0, 0, 0.1);
+  background: linear-gradient(180deg, #4b93ef 0%, #3e84e9 10%, #397de4 52%, #3375dc 88%, #2c6ad2 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17);
   color: #fff;
   font: 11px/1 var(--xp-font);
-  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.45);
+  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   white-space: nowrap;
   cursor: default;
@@ -420,17 +418,20 @@ img { -webkit-user-drag: none; user-select: none; }
 }
 .task-button img {
   width: 16px; height: 16px; flex: none;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.28));
 }
 .task-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-button:hover { filter: brightness(1.08); }
+.task-button:hover {
+  background: linear-gradient(180deg, #5da1f4 0%, #4a8eec 10%, #4387e8 52%, #3b7fe2 88%, #3371d8 100%);
+  border-color: #1b53bd;
+}
 .task-button.active {
-  border-color: #0c3590;
-  background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.24) 0, rgba(0, 0, 0, 0.08) 46%, rgba(255, 255, 255, 0.05) 100%),
-    linear-gradient(180deg, #1b4cae 0%, #255fc4 30%, #2b68ce 70%, #1a49a6 100%);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  border-color: #123b94;
+  background: linear-gradient(180deg, #1b4cb4 0%, #2157c2 45%, #225bc8 75%, #1c50b8 100%);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(0, 0, 0, 0.08);
   font-weight: bold;
+}
+.task-button.active:hover {
+  background: linear-gradient(180deg, #1f55c0 0%, #2660cf 45%, #2865d4 75%, #2056c0 100%);
 }
 .task-button.flash { animation: taskflash 1s steps(2) infinite; }
 @keyframes taskflash { 50% { background: #ff8c1a; } }
