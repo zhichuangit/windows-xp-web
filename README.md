@@ -2,7 +2,7 @@
 
 把桌面版的「千千静听」连同它所在的那个年代一起搬进浏览器：打开页面就是一台装着 Windows XP 的电脑——Bliss 壁纸、桌面图标、绿色开始按钮、蓝色任务栏，还有我的电脑、记事本、画图、计算器、扫雷、命令提示符、IE、系统属性、图片查看器、帮助和支持一共十来个能用的程序。**播放器只是桌面上的一个程序**，双击图标或任务栏按钮就能打开，右键换 143 套 `.skn` 皮肤。
 
-服务端仍然在**内存里**解析 `.skn`（zip + BMP/PNG + GBK XML），前端零框架、纯 ES Module + Canvas 2D：外壳用 DOM 复刻 Luna 蓝主题，播放器的每一块面板依旧严格按皮肤 XML 的坐标画在 canvas 上。
+**纯静态架构**：浏览器端直接解析 `.skn`（zip 解压 + BMP/ICO/PNG 解码 + GBK XML + 抠色），前端零框架、纯 ES Module + Canvas 2D，不需要任何 Node 常驻服务即可部署。外壳用 DOM 复刻 Luna 蓝主题，播放器的每一块面板依旧严格按皮肤 XML 的坐标画在 canvas 上。
 
 ![桌面](docs/screenshots/desktop.png)
 
@@ -18,27 +18,37 @@
 
 ```bash
 cd windows-xp-web
-node server/index.js          # 或 npm start
+npm run prepare:static        # 把皮肤包、预览图、曲库复制进 public/ 并生成静态索引
+npm start                     # 或直接 node tools/serve-static.js
 # 浏览器打开 http://localhost:5180
 ```
 
+**纯静态部署**：执行 `npm run prepare:static` 后，把整个 `public/` 目录上传到任意静态托管（GitHub Pages、Netlify、Vercel、Nginx、对象存储/CDN）即可，不需要 Node 运行时。页面里所有资源都走相对路径，放在子目录下也能正常工作。
+
 - 端口默认 5180，可用 `PORT=8080` 覆盖。
-- 皮肤目录默认 `server/skins`，音乐目录默认 `server/music`，可分别用 `QY_SKIN_DIR` / `QY_MUSIC_DIR` 指向别处（例如直接指向 `../skin`）。
+- 皮肤源目录默认 `server/skins`，音乐源目录默认 `server/music`，构建时可用 `QY_SKIN_DIR` / `QY_MUSIC_DIR` 指向别处（例如直接指向 `../skin`）；构建产物默认写入 `public/skins`、`public/music`，已加入 `.gitignore`。
 - 想直接落到某套皮肤：`http://localhost:5180/?skin=_Classic`（只影响播放器首个皮肤，之后仍按上次选择记忆）。
-- 换肤后想重新扫描皮肤包：`POST /api/skins/rescan`。
+- 增删 `.skn` 或歌曲后重新执行 `npm run prepare:static` 即可刷新索引，不再有运行时的扫描/重载接口。
+- 浏览器要求：支持 `DecompressionStream` 的现代浏览器（Chrome 80+ / Edge 80+ / Firefox 113+ / Safari 16.4+）。
+- `server/` 现在只作为构建期工具（生成索引/预览图）和老版本地调试入口保留；`npm run dev:legacy` 是旧的带 API 服务端，静态部署不需要它。
 - 自检皮肤是否能解析：`npm run check`（当前 143 套全部通过）。
 
 ## 目录
 
 ```
 windows-xp-web/
-├── server/                  零依赖 Node 服务：解析 .skn、下发素材、静态服务
-│   ├── index.js             HTTP 服务与全部接口
+├── tools/
+│   ├── build-static.js      静态构建：复制 .skn/预览图/曲库，生成 skins/index.json、music/index.json
+│   └── serve-static.js      本地预览用的零依赖静态服务器（支持音频 Range）
+├── server/                  仅构建期与历史兼容使用，静态部署不需要
+│   ├── index.js             旧版带 /api 的服务端（npm run dev:legacy）
 │   ├── check-skins.js       皮肤解析自检
-│   ├── lib/                 zip / BMP / PNG / GBK XML / skin 解析
-│   ├── skins/               143 套 .skn（原样保存，不解压落盘）
-│   └── music/               本地曲库（含一首测试音与歌词）
+│   ├── lib/                 Node 版 zip / BMP / PNG / GBK XML / skin 解析（构建脚本复用）
+│   ├── skins/               143 套 .skn 源文件（不入库，用 QY_SKIN_DIR 指向自己的皮肤目录）
+│   └── music/               本地曲库源文件（仅测试音入库）
 ├── public/
+│   ├── skins/               构建产物：.skn、previews/*.png、index.json（不入库）
+│   ├── music/               构建产物：音频、歌词、index.json（不入库）
 │   ├── index.html           XP 桌面骨架：桌面 / 窗口层 / 任务栏 / 菜单层 / 对话框层
 │   ├── css/
 │   │   ├── xp.css           Luna 蓝主题外壳：窗口、标题栏、任务栏、开始菜单、菜单、对话框
@@ -63,7 +73,7 @@ windows-xp-web/
 │       │   ├── runtime.js   单例：wm / launch / taskbar
 │       │   └── registry.js  程序注册表 + 运行对话框
 │       └── apps/
-│           ├── player/      windows-xp-web（engine + model/render/audio/lyrics + 无边框窗口容器）
+│           ├── player/      windows-xp-web（engine + skn-parser/model/render/audio/lyrics + 无边框窗口容器）
 │           ├── explorer.js  我的电脑 / 我的文档 / 我的图片 / 我的音乐 / 回收站
 │           ├── notepad.js   记事本：菜单、另存、打开虚拟磁盘 txt
 │           ├── calculator.js 计算器（标准型，键盘可用）
@@ -112,7 +122,7 @@ windows-xp-web/
 - 播放器成为"前台程序"时才响应快捷键，避免在记事本里打字时按空格误触播放。
 - 控制台里留了个调试口：`__player.setSkin('皮肤 id')`、`__player.setZoom(1.25)`，方便逐套皮肤核对。
 
-皮肤解析与还原的规则（坐标映射、四态按钮、九宫格拉伸、文字对比度修正、列表与歌词的行内像素位置、频谱几何）与上一版完全一致，这里不再重复；要看细节可以看 `public/js/apps/player/render.js`、`model.js` 与被移植的 `engine.js`。
+皮肤解析与还原的规则（坐标映射、四态按钮、九宫格拉伸、文字对比度修正、列表与歌词的行内像素位置、频谱几何）与上一版完全一致，这里不再重复；要看细节可以看 `public/js/apps/player/render.js`、`model.js`、`skn-parser.js` 与被移植的 `engine.js`。
 
 ## 图标与壁纸从哪来
 
@@ -127,27 +137,25 @@ pwsh -File tools/import-icons.ps1            # 默认读 WorkBuddy 里解压好�
 pwsh -File tools/import-icons.ps1 -Source <图标目录>
 ```
 
-## 服务端接口
+## 静态数据与解析流程
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/health` | 存活检查，返回已索引皮肤数量 |
-| GET | `/api/skins` | 皮肤列表（含 id、名称、作者、版本、预览图地址） |
-| POST | `/api/skins/rescan` | 重新扫描皮肤目录 |
-| GET | `/api/skins/:id` | 单套皮肤的完整清单：窗口、元素 rect、素材表、配色、频谱配置 |
-| GET | `/api/skins/:id/preview` | 预览图 PNG |
-| GET | `/api/skins/:id/asset/:name` | 单个素材，BMP→PNG（按皮肤声明的透明键色抠图）后下发 |
-| POST | `/api/skins/:id/reload` | 清掉该皮肤的内存缓存后重新解析 |
-| GET | `/api/music` | 服务器曲库列表 |
-| GET | `/media/:file` | 音频/歌词流，支持 Range |
+纯静态部署没有运行时接口，浏览器只读取 `public/` 下的静态文件：
 
-**关键约束：皮肤包不会解压落盘。** zip 中央目录、BMP/PNG 解码、XML 解析、PNG 编码全部在内存里完成，素材按名字逐个转码并缓存（进程退出即释放）。磁盘上的 `.skn` 从头到尾保持原样。
+| 文件 | 说明 |
+| --- | --- |
+| `/skins/index.json` | 皮肤列表（构建时生成：id、名称、作者、尺寸、`.skn` 与预览图相对地址） |
+| `/skins/<file>.skn` | 原始皮肤包，浏览器用 `skn-parser.js` 现场解压解析（zip store/deflate、GBK/UTF-8 XML、BMP/ICO/PNG 解码、键色抠透明） |
+| `/skins/<file>.skn.xml` | 可选的窗口清单（7 套皮肤有），解析时按需 `fetch` |
+| `/skins/previews/<id>.png` | 构建时生成好的卡片预览图（已做抠色并缩到 260px 宽） |
+| `/music/index.json`、`/music/*` | 静态曲库索引与音频/歌词文件，音频由静态主机按 Range 提供 |
 
-前端只通过 `serveStatic` 拿 `public/` 下的文件，所以皮肤预览图放在 `public/img/skins/`，图标放在 `public/icons/xp/`。
+`tools/build-static.js` 只在构建期借用 `server/lib` 生成列表和预览图；页面运行时不请求任何 `/api/` 或 `/media/`。旧版 `server/index.js` 的接口（`/api/health`、`/api/skins`、`/api/skins/rescan`、`/api/skins/:id`、`/preview`、`/asset/:name`、`/reload`、`/api/music`、`/media/:file`）仅保留给 `npm run dev:legacy` 做历史兼容，静态部署不需要。
+
+**关键约束：皮肤包不会解压落盘。** 浏览器在内存里流式解压、解码位图和生成 `ImageBitmap`，切肤后随模型一起释放；磁盘上的 `.skn` 从头到尾保持原样。皮肤卡片预览图在 `public/img/skins/` 也有一份展示用静态图，桌面图标在 `public/icons/xp/`。
 
 ## 浏览器限制与取舍
 
-- **本地音乐**：网页拿不到任意路径的读取权限，本地文件走文件选择或拖放（`File` 直接解码播放），服务器曲库走 `/media/`。把文件/文件夹拖到桌面任意位置，播放器会接住并开播。
+- **本地音乐**：网页拿不到任意路径的读取权限，本地文件走文件选择或拖放（`File` 直接解码播放），站点曲库走 `music/index.json` 里的静态音频地址。把文件/文件夹拖到桌面任意位置，播放器会接住并开播。
 - **窗口层级的"总在最前"**：浏览器里装不出来，播放器菜单里这一项保留为开关，只影响它在窗口栈里是否保持在最上面。
 - **"退出"**：网页里等价于关闭窗口，菜单里的退出会调用窗口的关闭按钮。
 - **壁纸**：换成纯色/渐变后桌面背景立即变，刷新后仍然记得（存在 localStorage）。

@@ -8,6 +8,10 @@ node_modules/
 #   set QY_SKIN_DIR=..\skin
 server/skins/
 
+# 纯静态构建产物：由 npm run prepare:static 从 server/skins、server/music 复制生成，不入库
+public/skins/
+public/music/
+
 # 开发过程截图（审计留档），不随代码入库
 .audit-shots/
 

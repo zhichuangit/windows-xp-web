@@ -1,40 +1,44 @@
-// 皮肤模型：把服务端下发的清单变成可以绘制的对象。
-// 摆位规则逐条对应客户端 src/ui/skin_place.cpp —— 那些特判是拿 143 套皮肤试出来的。
-
-// 与 server/lib/skin.js 的 PREVIEW_VERSION 保持一致：素材转码规则变了就一起加一，
-// 用来顶掉浏览器里缓存的旧图。
-const ASSET_VERSION = 2;
+// 皮肤模型：把皮肤清单变成可以绘制的对象。
+// 清单有两种来源：纯静态模式下由浏览器端的 skn-parser.js 现场解析 .skn；
+// 旧的 manifest + URL 清单也仍然兼容。
+// 摆位规则逐条对应客户端 src/ui/skin_placement.cpp —— 那些特判是拿 143 套皮肤试出来的。
+import { loadSkinPackage } from './skn-parser.js';
 
 export class SkinModel {
-  constructor(manifest) {
+  constructor(manifest, assetLoader = null) {
     this.m = manifest;
     this.id = manifest.id;
+    this.assetLoader = assetLoader;
     this.images = new Map();
     this.pending = new Map();
   }
 
-  // 清单请求必须带超时：服务端卡住（皮肤解析异常、Disk 休眠）时 fetch 可能几十秒不返回，
-  // 以前整个播放器初始化会一直挂在 await 上，窗口一片空白也不报错。
-  static async load(id, timeout = 8000) {
+  // 整个解析过程带超时：.skn 下载、解压、位图解码任何一步卡住都不能让播放器初始化一直挂着。
+  static async load(id, timeout = 15000) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
-    let res;
+    let timer = 0;
+    const timeoutTask = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('皮肤解析超时'));
+      }, timeout);
+    });
+    let parsed;
     try {
-      res = await fetch('/api/skins/' + encodeURIComponent(id), { signal: controller.signal });
+      // 超时后 loadSkinPackage 仍可能继续跑完，结果直接丢弃即可。
+      parsed = await Promise.race([
+        loadSkinPackage(id, { signal: controller.signal }),
+        timeoutTask,
+      ]);
     } catch (err) {
-      throw new Error(err && err.name === 'AbortError' ? '皮肤清单读取超时' : '皮肤清单读取失败：' + (err && err.message));
+      if (err && err.name === 'AbortError') throw new Error('皮肤解析超时');
+      if (err && err.message) throw new Error(err.message);
+      throw new Error('皮肤解析失败');
     } finally {
       clearTimeout(timer);
     }
-    if (!res.ok) throw new Error('皮肤清单读取失败：' + res.status);
-    let manifest;
-    try {
-      manifest = await res.json();
-    } catch {
-      throw new Error('皮肤清单不是合法 JSON');
-    }
-    if (manifest.error) throw new Error(manifest.error);
-    const model = new SkinModel(manifest);
+    if (parsed.manifest.error) throw new Error(parsed.manifest.error);
+    const model = new SkinModel(parsed.manifest, parsed.loadBitmap || null);
     await model.preload();
     return model;
   }
@@ -78,46 +82,45 @@ export class SkinModel {
     return entry && entry.exact !== false ? entry : null;
   }
 
-  // 失败结果只缓存一次、且允许重试一轮：素材接口偶发 500（大皮肤转码超时）时
-  // 以前会把 null 永久记下来，这套皮肤整场都缺图，只有刷新页面才能恢复。
+  // 失败结果只缓存一次、且允许重试一轮：偶发的位图解码失败时不能把 null 永久记下来，
+  // 否则这套皮肤整场都缺图，只有刷新页面才能恢复。
   loadImage(name, attempt = 0) {
     if (name == null || name === '') return Promise.resolve(null);
     const key = String(name).replace(/\\/g, '/').toLowerCase();
     const cached = this.images.get(key);
     if (cached) return Promise.resolve(cached);
     if (this.pending.has(key)) return this.pending.get(key);
-    const url = this.assetUrl(key);
-    if (!url) {
-      // 清单里没这张图：直接判空，不发出请求（服务端必然 404）
+    const direct = this.m.assets[key];
+    const alt = key.replace(/_(selected|down|over|pressed|disabled|focus|hover)(\.[a-z0-9]+)$/, '$2');
+    // 清单里没这张图：直接判空，不再发起请求。
+    const resolved = direct ? key : (alt !== key && this.m.assets[alt] ? alt : null);
+    if (!resolved) {
       this.images.set(key, null);
       return Promise.resolve(null);
     }
-    const task = new Promise((resolve) => {
-      const img = new Image();
-      // 素材是同源的，但皮肤包里的图很大，解码失败/404 时不能卡住整轮预载。
-      img.decoding = 'async';
-      img.onload = () => {
-        if (!img.naturalWidth || !img.naturalHeight) {
-          img.onerror();
-          return;
+    const exact = resolved === key;
+    const task = (async () => {
+      try {
+        let loaded;
+        if (this.assetLoader) {
+          // 纯静态：位图已经在浏览器内存里解码并抠过色，这里只转成可绘制的 ImageBitmap。
+          loaded = await this.assetLoader(resolved);
+        } else {
+          // 兼容旧清单：assets 里存的是可直接加载的 URL。
+          loaded = await loadImageViaUrl(this.m.assets[resolved]);
         }
-        const entry = { img, w: img.naturalWidth, h: img.naturalHeight, exact: url === this.m.assets[key] };
+        if (!loaded || !loaded.img || !loaded.w || !loaded.h) throw new Error('位图为空');
+        const entry = { img: loaded.img, w: loaded.w, h: loaded.h, exact };
         this.images.set(key, entry);
         this.pending.delete(key);
-        resolve(entry);
-      };
-      img.onerror = () => {
+        return entry;
+      } catch {
         this.pending.delete(key);
-        if (attempt < 1) {
-          // 一次重试，避免把偶发的网络抖动当成"素材不存在"
-          this.loadImage(name, attempt + 1).then(resolve);
-          return;
-        }
+        if (attempt < 1) return this.loadImage(name, attempt + 1);
         this.images.set(key, null);
-        resolve(null);
-      };
-      img.src = url;
-    });
+        return null;
+      }
+    })();
     this.pending.set(key, task);
     return task;
   }
@@ -261,6 +264,20 @@ export class SkinModel {
     }
     return target;
   }
+}
+
+function loadImageViaUrl(url) {
+  return new Promise((resolve, reject) => {
+    if (!url) { reject(new Error('缺少图片地址')); return; }
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (!img.naturalWidth || !img.naturalHeight) { reject(new Error('图片尺寸为空')); return; }
+      resolve({ img, w: img.naturalWidth, h: img.naturalHeight });
+    };
+    img.onerror = () => reject(new Error('图片加载失败'));
+    img.src = url;
+  });
 }
 
 export function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }

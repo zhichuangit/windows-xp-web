@@ -17,7 +17,7 @@ const getJson = (url) => new Promise((resolve, reject) => {
 });
 
 async function main() {
-  const list = (await getJson(BASE + '/api/skins')).skins.filter((s) => s.ok).map((s) => s.id);
+  const list = (await getJson(BASE + '/skins/index.json')).skins.filter((s) => s.ok).map((s) => s.id);
   const profile = path.join(process.env.TEMP || '/tmp', 'player-skins-' + Date.now());
   const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio',

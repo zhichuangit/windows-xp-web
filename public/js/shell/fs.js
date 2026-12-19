@@ -1,5 +1,5 @@
 // 虚拟文件系统：资源管理器、记事本、播放器共用的一棵内存目录树。
-// 没有真实磁盘权限，能访问的只有服务端曲库和项目自带的图片。
+// 没有真实磁盘权限，能访问的只有静态曲库（music/index.json）和项目自带的图片。
 import { bus } from './dom.js';
 
 // 时间统一落在 2001 年，资源管理器里看着才像那台机器。
@@ -112,9 +112,9 @@ const tree = {
   }),
   'skins-note': node({
     id: 'skins-note', name: '皮肤包说明.txt', icon: 'txt', kind: 'file', ext: 'txt',
-    content: '本目录下有 143 套 .skn 皮肤包，按客户端格式原样放在服务器上。\n' +
+    content: '本目录下有 143 套 .skn 皮肤包，按客户端格式原样放在静态站点里。\n' +
       '在 windows-xp-web 窗口里点右键 →「皮肤」，即可分页浏览、切换。\n' +
-      '皮肤里的位图（BMP/PNG）、Skin.xml、Playlist.xml 全部在服务端内存里解析，不会解压落盘。',
+      '皮肤里的位图（BMP/PNG）、Skin.xml、Playlist.xml 全部由浏览器在内存里解析，不会解压落盘。',
   }),
   'qy-readme': node({
     id: 'qy-readme', name: '关于 windows-xp-web.txt', icon: 'txt', kind: 'file', ext: 'txt',
@@ -188,7 +188,7 @@ const tree = {
       '桌面上的图标双击就能打开：\n' +
       '  我的电脑 —— 想看 C 盘里装了什么\n' +
       '  windows-xp-web —— 那个能换 143 套皮肤的播放器\n' +
-      '  我的音乐   —— 服务端曲库，双击即播\n' +
+      '  我的音乐   —— 站点曲库，双击即播\n' +
       '  扫雷       —— 别点到雷\n\n' +
       '窗口右上角三个按钮：最小化、最大化、关闭。\n' +
       '任务栏最右边是托盘，时钟在右下角。\n',
@@ -251,17 +251,17 @@ export function pathOf(id) {
   return parts.join('\\');
 }
 
-/** 把服务端曲库挂到「我的音乐」和「共享音乐」下。 */
+/** 把静态曲库挂到「我的音乐」和「共享音乐」下。 */
 export async function loadMusicLibrary() {
   try {
-    const res = await fetch('/api/music');
+    const res = await fetch('music/index.json', { cache: 'no-store' });
     const data = await res.json();
     const tracks = data.tracks || data.music || [];
     const list = tracks.map((track, i) => {
       const name = track.name || track.title || track.file || `曲目 ${i + 1}`;
       return registerNode({
         id: `track-${i}`, name, icon: 'audioFile', kind: 'file', ext: 'mp3',
-        url: track.url || `/media/${encodeURIComponent(track.file || name)}`,
+        url: track.url || `music/${encodeURIComponent(track.file || name)}`,
         size: track.size || 0, modified: new Date(now - 86400000 * (i + 1)),
         lrc: track.lrc || null,
       }, 'my-music');

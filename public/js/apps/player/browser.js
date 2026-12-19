@@ -374,7 +374,7 @@ export class BrowserView {
     const curIdx = eng.state.currentIndex;
     if (this.mode === 'skinned' && this.tab === 1) {
       const rows = this.filtered();
-      if (!rows.length) return `<div class="pb-empty">${list.length ? '没有找到匹配的歌曲' : '本机曲库还没有歌曲，点击「主动添加」选择音乐文件，或先把音乐放进服务器的音乐目录。'}</div>`;
+      if (!rows.length) return `<div class="pb-empty">${list.length ? '没有找到匹配的歌曲' : '本机曲库还没有歌曲，点击「主动添加」选择音乐文件，或先把音乐放进曲库源目录再运行 npm run prepare:static。'}</div>`;
       return rows.map(({ t, i }, n) => this.localRow(t, i, n, i === curIdx)).join('');
     }
     if (this.mode !== 'builtin') return '';
@@ -390,7 +390,7 @@ export class BrowserView {
     } else if (this.builtinTab === 1) {
       rows = rows.slice().sort((a, b) => (this.playCounts[trackKey(b.t)] || 0) - (this.playCounts[trackKey(a.t)] || 0) || a.i - b.i);
     }
-    if (!rows.length) return `<div class="pb-empty pb-empty-dark">${list.length ? '没有找到匹配的歌曲' : '这里还没有内容，先添加音乐或载入服务器曲库。'}</div>`;
+    if (!rows.length) return `<div class="pb-empty pb-empty-dark">${list.length ? '没有找到匹配的歌曲' : '这里还没有内容，先添加音乐或载入站点曲库。'}</div>`;
     return `<div class="pb-list-hd pb-grid3"><span>#</span><span>歌曲</span><span>歌手</span><span>时长</span></div>`
       + rows.map(({ t, i }, n) => this.builtinRow(t, i, n, i === curIdx)).join('');
   }

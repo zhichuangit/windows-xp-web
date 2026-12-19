@@ -28,7 +28,7 @@ const EQ_PRESETS = {
 
 const VISUAL_NAMES = ['频谱柱', '示波线', '梦幻星空'];
 
-// 可播放扩展名一处定义：服务端 /api/music 的 AUDIO_EXT、拖放判断、文件夹过滤都用同一份，
+// 可播放扩展名一处定义：构建脚本 tools/build-static.js 的 AUDIO_EXT、拖放判断、文件夹过滤都用同一份，
 // 免得出现「服务端列出来了、播放器当作非音频丢掉」这种口径不一致。
 const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|m4a|aac|opus|wma|ape|aiff|aif)$/i;
 
@@ -262,12 +262,13 @@ export class PlayerEngine {
     this.resizeObserver.observe(this.stage);
 
     try {
-      const res = await fetch('/api/skins');
+      // 纯静态部署：皮肤列表来自构建脚本生成的 skins/index.json，不再依赖 /api/skins。
+      const res = await fetch('skins/index.json', { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       this.skinList = Array.isArray(data.skins) ? data.skins : [];
     } catch {
-      this.showToast('皮肤服务端未连接，请先运行 node server/index.js');
+      this.showToast('皮肤索引读取失败，请先运行 npm run prepare:static');
       this.skinList = [];
     }
 
@@ -1829,7 +1830,7 @@ export class PlayerEngine {
     if (panel === 'playlist') {
       return [
         { label: '添加文件…', run: () => this.openFiles() },
-        { label: '载入服务器曲库', run: () => this.loadServerTracks() },
+        { label: '载入站点曲库', run: () => this.loadServerTracks() },
         { sep: true },
         { label: '排序列表', run: () => this.sortTracks(), disabled: !hasTracks },
         { label: '打乱顺序', run: () => this.shuffleTracks(), disabled: !hasTracks },
@@ -1911,7 +1912,7 @@ export class PlayerEngine {
       { sep: true },
       { label: '添加音乐文件…', run: () => this.openFiles() },
       { label: '添加文件夹…', run: () => this.openFolder() },
-      { label: '载入服务器曲库', run: () => this.loadServerTracks() },
+      { label: '载入站点曲库', run: () => this.loadServerTracks() },
       { label: '播放模式：' + (PLAY_MODES[this.state.playMode] || PLAY_MODES[0]).label, run: () => this.cycleMode() },
       { sep: true },
       { label: '皮肤：' + (this.skin ? this.skin.name : '未加载'), go: 'skins' },
@@ -2075,7 +2076,7 @@ export class PlayerEngine {
       '时长：' + (dur > 0 ? this.formatDurationCn(dur) : '未知'),
       '格式：' + (track.ext || '未知'),
       track.size > 0 ? '大小：' + this.formatBytes(track.size) : null,
-      track.url ? '来源：服务器曲库' : '来源：本地文件',
+      track.url ? '来源：站点曲库' : '来源：本地文件',
     ].filter(Boolean);
     this.showToast(bits.join('　'));
   }
@@ -2581,7 +2582,7 @@ export class PlayerEngine {
 
   async loadServerTracks(opts = {}) {
     try {
-      const res = await fetch('/api/music');
+      const res = await fetch('music/index.json', { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       const added = [];
@@ -2610,17 +2611,17 @@ export class PlayerEngine {
       for (const track of added) this.probeTrack(track);
       if (added.length) {
         // startup 恢复曲库时不该弹提示（以前这个 quiet 参数根本没被读取）
-        if (!opts.quiet) this.showToast(`从服务器载入 ${added.length} 首`);
+        if (!opts.quiet) this.showToast(`已载入 ${added.length} 首曲目`);
         this.persist();
         if (this.state.currentIndex < 0) {
           this.state.currentIndex = 0;
           this.loadLyrics(this.tracks[0]);
         }
       } else if (!opts.quiet) {
-        this.showToast('服务器曲库没有新曲目');
+        this.showToast('曲库没有新曲目');
       }
     } catch {
-      if (!opts.quiet) this.showToast('曲库读取失败，请确认服务端在运行');
+      if (!opts.quiet) this.showToast('曲库读取失败，请先运行 npm run prepare:static');
     }
   }
 
