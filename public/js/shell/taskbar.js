@@ -3,6 +3,7 @@ import { el, bus } from './dom.js';
 import { iconImg } from './icons.js';
 import { showMenu } from './menu.js';
 import { dialog } from './dialog.js';
+import { runtime } from './runtime.js';
 
 const WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
@@ -15,6 +16,14 @@ export class Taskbar {
 
     this.startBtn = el('button', { class: 'start-button', title: '单击这里开始' },
       el('span', { class: 'flag' }), el('span', { class: 'word', text: '开始' }));
+    // 开始按钮上的四色视窗旗：手画成波浪四边形，比四块方块更接近 XP Luna 的旗子
+    this.startBtn.querySelector('.flag').innerHTML =
+      '<svg viewBox="0 0 20 20" aria-hidden="true">'
+      + '<path fill="#f35325" d="M1.2 3.4C4 2.2 6.2 2.5 9.4 3.7V9.1C6.2 8.2 4 8 1.2 9.1Z"/>'
+      + '<path fill="#7fba00" d="M10.6 3.9C13.4 5 15.7 5.2 18.9 4.3V9.6C15.7 10.5 13.4 10.4 10.6 9.3Z"/>'
+      + '<path fill="#00a4ef" d="M1.2 10.6C4 9.5 6.2 9.7 9.4 10.9V17C6.2 15.8 4 15.6 1.2 16.8Z"/>'
+      + '<path fill="#ffb900" d="M10.6 11.1C13.4 12.2 15.7 12.4 18.9 11.5V17.2C15.7 18.1 13.4 18 10.6 16.8Z"/>'
+      + '</svg>';
     this.startBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggleStart();
@@ -59,6 +68,13 @@ export class Taskbar {
     this.tray.append(this.clock);
     this.clock.addEventListener('dblclick', () => this.onOpenApp?.('datetime'));
 
+    // 任务栏空白处右键：XP 的层叠/平铺窗口、显示桌面、任务管理器、属性
+    this.root.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.task-button, .start-button, .quick-launch, .tray')) return;
+      e.preventDefault();
+      this.openTaskbarMenu(e.clientX, e.clientY);
+    });
+
     this.tick();
     setInterval(() => this.tick(), 10000);
 
@@ -67,6 +83,55 @@ export class Taskbar {
     bus.on('window:focus', (win) => this.syncActive(win));
     bus.on('window:title', (win) => this.syncTitle(win));
     bus.on('window:state', (win) => this.syncState(win));
+  }
+
+  // 任务栏右键菜单。层叠/平铺只摆「任务栏上有按钮」的窗口，播放器的附属子窗口不参与。
+  openTaskbarMenu(x, y) {
+    const wins = runtime.wm ? runtime.wm.windows.filter((w) => w.spec.taskbar !== false && w.wm.windows.includes(w)) : [];
+    const visible = wins.filter((w) => w.state !== 'min');
+    const many = wins.length >= 2;
+    showMenu(x, y, [
+      { label: '层叠窗口(D)', disabled: !many, onClick: () => this.arrange('cascade') },
+      { label: '横向平铺窗口(E)', disabled: !many, onClick: () => this.arrange('h') },
+      { label: '纵向平铺窗口(I)', disabled: !many, onClick: () => this.arrange('v') },
+      { separator: true },
+      { label: '显示桌面(S)', disabled: !visible.length, onClick: () => this.onShowDesktop?.() },
+      { separator: true },
+      { label: '任务管理器(K)', bold: true, onClick: () => this.onOpenApp?.('taskmgr') },
+      { separator: true },
+      { label: '属性(R)', onClick: () => this.onOpenApp?.('taskbarprops') },
+    ]);
+  }
+
+  arrange(mode) {
+    const wm = runtime.wm;
+    if (!wm) return;
+    const wins = wm.windows.filter((w) => w.spec.taskbar !== false);
+    if (wins.length < 2) return;
+    const area = wm.workArea();
+    for (const w of wins) {
+      if (w.state === 'min') w.restore();
+      if (w.state === 'max') w.toggleMax();
+    }
+    if (mode === 'cascade') {
+      const n = wins.length;
+      const bw = Math.min(760, Math.max(320, Math.round(area.w * 0.58)));
+      const bh = Math.min(520, Math.max(220, Math.round(area.h * 0.68)));
+      const step = Math.max(16, Math.min(26, Math.floor((Math.min(area.w - bw, area.h - bh) - 20) / Math.max(1, n - 1)) || 26));
+      const x0 = Math.max(4, Math.round((area.w - bw - step * (n - 1)) / 2));
+      const y0 = Math.max(4, Math.round((area.h - bh - step * (n - 1)) / 2));
+      wins.forEach((w, i) => w.setBounds({ x: x0 + i * step, y: y0 + i * step, w: bw, h: bh }));
+    } else if (mode === 'h') {
+      // 横向平铺：一条一条横着摞起来，每扇窗都占满宽度
+      const gap = 0;
+      const bh = Math.max(80, Math.floor((area.h - gap * (wins.length - 1)) / wins.length));
+      wins.forEach((w, i) => w.setBounds({ x: 0, y: i * (bh + gap), w: area.w, h: bh }));
+    } else if (mode === 'v') {
+      // 纵向平铺：并排竖列，每扇窗都占满高度
+      const bw = Math.max(120, Math.floor(area.w / wins.length));
+      wins.forEach((w, i) => w.setBounds({ x: i * bw, y: 0, w: bw, h: area.h }));
+    }
+    wins[wins.length - 1].focus();
   }
 
   quickButton(icon, title, onClick) {

@@ -314,9 +314,12 @@ img { -webkit-user-drag: none; user-select: none; }
   height: var(--taskbar-h);
   display: flex;
   align-items: stretch;
-  background: var(--xp-taskbar);
-  box-shadow: inset 0 1px 0 #4a9bff, inset 0 -1px 0 #03287d;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0, rgba(255, 255, 255, 0.06) 3px, rgba(255, 255, 255, 0) 6px),
+    var(--xp-taskbar);
+  box-shadow: inset 0 1px 0 #6db3ff, inset 0 -1px 0 #062b82, 0 -1px 0 rgba(0, 0, 0, 0.28);
   z-index: 900;
+  user-select: none;
 }
 
 .start-button {
@@ -324,48 +327,64 @@ img { -webkit-user-drag: none; user-select: none; }
   flex: none;
   width: 98px;
   margin-right: 3px;
-  padding: 0 16px 2px 10px;
+  padding: 0 16px 2px 9px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   border: none;
-  border-right: 1px solid #0c4c11;
-  border-radius: 0 9px 9px 0;
-  background: linear-gradient(180deg, #4dae4d 0%, #3f9c3f 8%, #37953a 45%, #2c8a2c 80%, #1f7122 96%, #165c18 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset -1px 0 2px rgba(0, 0, 0, 0.25);
+  border-right: 1px solid #0e4d12;
+  border-radius: 0 10px 10px 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0, rgba(255, 255, 255, 0.1) 7px, rgba(255, 255, 255, 0) 12px),
+    linear-gradient(180deg, #5cbc5c 0%, #44a544 9%, #38993a 44%, #2d8b2d 80%, #217323 94%, #185f1a 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset -2px 0 3px rgba(0, 0, 0, 0.28),
+    1px 0 2px rgba(0, 0, 0, 0.35);
   color: #fff;
   font: italic bold 17px/1 "Trebuchet MS", var(--xp-font);
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.6);
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.65);
   cursor: default;
+  outline: none;
 }
-.start-button:hover { filter: brightness(1.1); }
-.start-button:active, .start-button.open { filter: brightness(0.9); box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.35); }
+.start-button:hover { filter: brightness(1.08); }
+.start-button:active, .start-button.open {
+  filter: brightness(0.88);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.42), inset 1px 0 0 rgba(0, 0, 0, 0.15), inset -2px 0 3px rgba(0, 0, 0, 0.3);
+}
 .start-button .flag {
-  width: 18px; height: 18px; flex: none;
-  border-radius: 3px;
-  background:
-    linear-gradient(#f34f2f, #f34f2f) 1px 1px / 7px 6px no-repeat,
-    linear-gradient(#7cbf3f, #7cbf3f) 10px 1px / 6px 6px no-repeat,
-    linear-gradient(#3f9bf0, #3f9bf0) 1px 9px / 7px 7px no-repeat,
-    linear-gradient(#f4c53f, #f4c53f) 10px 9px / 6px 7px no-repeat;
-  transform: skewY(-4deg);
+  width: 19px; height: 19px; flex: none;
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  transform: rotate(-2deg);
 }
-.start-button .word { margin-top: -1px; }
+.start-button .flag svg { display: block; width: 100%; height: 100%; }
+.start-button .word { margin-top: -1px; letter-spacing: 0.5px; }
 
 .quick-launch {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 5px;
-  border-right: 1px solid rgba(0, 0, 0, 0.28);
-  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.18);
+  gap: 2px;
+  padding: 0 6px 0 5px;
+  border-right: 1px solid rgba(0, 0, 0, 0.3);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.2);
 }
 .quick-launch button {
-  width: 22px; height: 22px; padding: 2px;
-  border: 1px solid transparent; border-radius: 2px; background: none;
+  width: 23px; height: 23px; padding: 3px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 3px; background: none;
+  cursor: default;
 }
-.quick-launch button:hover { border-color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.16); }
+.quick-launch button:hover {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.1));
+}
+.quick-launch button:active {
+  border-color: rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.12);
+}
 .quick-launch img { width: 16px; height: 16px; display: block; }
 
 .task-buttons {
@@ -373,35 +392,44 @@ img { -webkit-user-drag: none; user-select: none; }
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 2px 4px;
   overflow: hidden;
 }
 .task-button {
-  flex: 0 1 172px;
-  min-width: 40px;
+  flex: 0 1 160px;
+  min-width: 44px;
   height: 22px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-  border: 1px solid #1a4bb5;
+  gap: 5px;
+  padding: 0 7px 0 5px;
+  border: 1px solid #0f3f9e;
   border-radius: 3px;
-  background: linear-gradient(180deg, #4a90e8 0%, #2f78dd 12%, #2a6fd4 78%, #1f5cbd 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0, rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.08) 100%),
+    linear-gradient(180deg, #5da3f2 0%, #3b86e8 10%, #2f76dc 55%, #2566cb 88%, #1d57b8 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(0, 0, 0, 0.16), 0 1px 0 rgba(0, 0, 0, 0.1);
   color: #fff;
-  font: 11px var(--xp-font);
-  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.4);
+  font: 11px/1 var(--xp-font);
+  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   white-space: nowrap;
   cursor: default;
+  outline: none;
 }
-.task-button img { width: 16px; height: 16px; flex: none; }
-.task-button span { overflow: hidden; text-overflow: ellipsis; }
-.task-button:hover { filter: brightness(1.1); }
+.task-button img {
+  width: 16px; height: 16px; flex: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.28));
+}
+.task-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-button:hover { filter: brightness(1.08); }
 .task-button.active {
-  background: linear-gradient(180deg, #1c4fae 0%, #2a63c4 30%, #2f6cd0 70%, #1b4aa8 100%);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
+  border-color: #0c3590;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.24) 0, rgba(0, 0, 0, 0.08) 46%, rgba(255, 255, 255, 0.05) 100%),
+    linear-gradient(180deg, #1b4cae 0%, #255fc4 30%, #2b68ce 70%, #1a49a6 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(0, 0, 0, 0.1);
   font-weight: bold;
 }
 .task-button.flash { animation: taskflash 1s steps(2) infinite; }
@@ -411,19 +439,33 @@ img { -webkit-user-drag: none; user-select: none; }
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 8px;
-  border-left: 1px solid #0a5eb0;
-  background: var(--xp-tray);
-  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.28);
+  gap: 5px;
+  padding: 0 7px;
+  border-left: 1px solid #0b57ac;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0, rgba(255, 255, 255, 0) 40%),
+    var(--xp-tray);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   color: #fff;
   font: 11px var(--xp-font);
-  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.35);
+  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.4);
 }
-.tray img { width: 16px; height: 16px; }
-.tray .tray-btn { border: none; background: none; padding: 1px; border-radius: 2px; cursor: default; }
-.tray .tray-btn:hover { background: rgba(255, 255, 255, 0.22); }
-.tray .clock { min-width: 54px; text-align: center; padding: 2px 4px; border-radius: 2px; }
+.tray img { width: 16px; height: 16px; display: block; }
+.tray .tray-btn {
+  width: 22px; height: 22px; padding: 3px;
+  display: flex; align-items: center; justify-content: center;
+  border: none; background: none; border-radius: 3px; cursor: default;
+}
+.tray .tray-btn:hover { background: rgba(255, 255, 255, 0.24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.tray .tray-btn:active { background: rgba(0, 0, 0, 0.16); }
+.tray .clock {
+  min-width: 50px;
+  text-align: center;
+  padding: 3px 4px 2px;
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
 .tray .clock:hover { background: rgba(255, 255, 255, 0.18); }
 
 /* ---------------------------------------------------------------- 开始菜单 */
