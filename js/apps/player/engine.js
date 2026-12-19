@@ -136,6 +136,10 @@ export class PlayerEngine {
     this.debug = new URLSearchParams(location.search).has('debug');
     this.settings = {};
     this.tracksVersion = 0;
+    // 刷新恢复：加载音频后等 loadedmetadata 再跳进度/继续播放；避免在元数据未就绪时丢 currentTime。
+    this._pendingStart = null;
+    this._ready = false;
+    this._lastTimePersist = 0;
   }
 
   // 当前播放队列：本地音乐与在线歌单互不混合，播放控制/播放列表窗统一读这里。
@@ -290,6 +294,12 @@ export class PlayerEngine {
     this.bindPointer();
     this.bindDrop();
     this.bindKeys();
+    // 刷新/关页面前同步落盘：当前歌曲、播放进度、在线歌单与播放状态。
+    this.listen(window, 'pagehide', () => this.persist());
+    this.listen(window, 'beforeunload', () => this.persist());
+    this.listen(document, 'visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.persist();
+    });
 
     this.resizeObserver = new ResizeObserver(() => this.onHostResize());
     this.resizeObserver.observe(this.stage);
@@ -328,8 +338,42 @@ export class PlayerEngine {
       this.primeDuration();
       this.prefetchNeighbors(wantIndex);
     }
-    // 外壳传进来的「双击某首歌」：先加到列表再播
+    // 在线音乐：上次在音乐窗里播的歌单/歌曲要原地恢复，包括「全部在线音乐」和各仓库歌单。
+    let restoredOnline = false;
+    if (!this.opts.initialTrack && this.settings.playSource === 'online') {
+      try {
+        const cat = await this.loadOnlineCatalog();
+        const wantPlaylist = String(this.settings.onlineQueueId || this.settings.onlinePlaylistId || '');
+        const pl = cat.playlists.find((p) => p.id === wantPlaylist) || null;
+        if (pl && pl.tracks.length) {
+          this.onlineQueue = pl.tracks.slice();
+          this.onlineQueueId = pl.id;
+          this.onlineQueueName = pl.name;
+          let idx = this.settings.onlineTrackId ? pl.tracks.findIndex((t) => t.id === this.settings.onlineTrackId) : -1;
+          if (idx < 0) idx = Number.isInteger(this.settings.onlineIndex) ? clamp(this.settings.onlineIndex, 0, pl.tracks.length - 1) : 0;
+          if (this.playSource !== 'online') this.switchPlaySource('online');
+          this.onlineIndex = idx;
+          this.state.currentIndex = idx;
+          this.state.scroll = clamp(Number(this.settings.onlineScroll) || 0, 0, Math.max(0, this.onlineQueue.length - 1));
+          this.settings.onlinePlaylistId = this.settings.onlinePlaylistId || pl.id;
+          this.loadLyrics(this.onlineQueue[idx]);
+          restoredOnline = true;
+        }
+      } catch (err) {
+        console.warn('[player] 恢复在线歌单失败，回退本地列表', err);
+      }
+    }
+    if (!restoredOnline) this.playSource = 'local';
+    // 外壳传进来的「双击某首歌」优先；否则按上次的播放进度/播放状态恢复（暂停状态不会自动出声）。
+    const savedTime = Math.max(0, Number(this.settings.currentTime) || 0);
+    const savedPlaying = this.settings.wasPlaying === true;
+    const hadPlayback = !this.opts.initialTrack
+      && (this.settings.playbackLoaded === true || savedTime > 0.05 || savedPlaying);
     if (this.opts.initialTrack) this.playExternal(this.opts.initialTrack);
+    else if (hadPlayback && this.currentTrack) {
+      this.playIndex(this.state.currentIndex, { startAt: savedTime, autoplay: savedPlaying, defer: true, restore: true });
+    }
+    this._ready = true;
     this.applyOnTop();
     // 上次退出时桌面歌词是开着的，这里按存档重建（位置/字号/锁定状态都还原）
     if (this.state.deskLyric) this.toggleDeskLyric(true);
@@ -1366,7 +1410,7 @@ export class PlayerEngine {
     return track.objectUrl;
   }
 
-  playIndex(index) {
+  playIndex(index, opts = {}) {
     const queue = this.queue;
     const track = queue[index];
     if (!track) return;
@@ -1385,6 +1429,19 @@ export class PlayerEngine {
     this.loadLyrics(track);
     this.audio.load(url, { title: track.title, artist: track.artist });
     const token = (this._playToken = (this._playToken || 0) + 1);
+    // 刷新恢复：等 loadedmetadata 就绪后再跳进度并继续播放；普通点歌走即时播放。
+    if (opts.defer) {
+      this._pendingStart = {
+        token,
+        time: Math.max(0, Number(opts.startAt) || 0),
+        autoplay: opts.autoplay !== false,
+      };
+      this.state.playing = this._pendingStart.autoplay;
+      this.syncMediaSession();
+      this.persist();
+      return;
+    }
+    this._pendingStart = null;
     this.state.playing = true;
     this.audio.play().then((ok) => {
       // 用户可能已经点了别的歌：过期的结果不许覆盖当前状态
@@ -1483,7 +1540,7 @@ export class PlayerEngine {
   }
 
   // 切到某个在线歌单并播放其中第 index 首；在线队列与本地音乐 tracks 完全分离。
-  playOnlinePlaylist(playlistId, index) {
+  playOnlinePlaylist(playlistId, index, opts = {}) {
     const pl = this.onlineCatalog?.playlists.find((p) => p.id === playlistId);
     if (!pl || !pl.tracks.length) return false;
     this.onlineQueue = pl.tracks.slice();
@@ -1491,7 +1548,7 @@ export class PlayerEngine {
     this.onlineQueueName = pl.name;
     this.onlineIndex = -1;
     if (this.playSource !== 'online') this.switchPlaySource('online');
-    this.playIndex(clamp(index | 0, 0, this.onlineQueue.length - 1));
+    this.playIndex(clamp(index | 0, 0, this.onlineQueue.length - 1), opts);
     return true;
   }
 
@@ -1515,6 +1572,14 @@ export class PlayerEngine {
       return;
     }
     if (this.audio.paused) {
+      // 恢复暂停状态时音频元数据可能还没回来：先登记为待播放，loadedmetadata 后再跳进度并开声。
+      if (this._pendingStart) {
+        this._pendingStart.autoplay = true;
+        this.state.playing = true;
+        this.updatePlaybackState();
+        this.persist();
+        return;
+      }
       if (!this.audio.el.src) { this.playIndex(this.state.currentIndex); return; }
       this.state.playing = true;
       this.audio.play().then((ok) => {
@@ -1668,13 +1733,40 @@ export class PlayerEngine {
         this.showToast('浏览器拦截了自动播放，点一下播放键');
       }),
       // 元素自己的 play/pause 才是唯一真相（系统媒体键、MediaSession、错误中断都会触发）
-      this.audio.on('play', () => { this.state.playing = true; this.updatePlaybackState(); }),
-      this.audio.on('pause', () => { this.updatePlaybackState(); }),
-      this.audio.on('stop', () => { this.state.playing = false; this.updatePlaybackState(); }),
+      this.audio.on('play', () => { this.state.playing = true; this.updatePlaybackState(); this.persistSoon(); }),
+      this.audio.on('pause', () => { this.updatePlaybackState(); this.persistSoon(); }),
+      this.audio.on('stop', () => { this.state.playing = false; this.updatePlaybackState(); this.persistSoon(); }),
+      this.audio.on('time', () => {
+        // 每秒落一次进度；刷新/关页面前还有 pagehide 兜底同步写入。
+        const now = performance.now();
+        if (now - this._lastTimePersist >= 1000) {
+          this._lastTimePersist = now;
+          this.persistSoon();
+        }
+      }),
       this.audio.on('loadedmetadata', (duration) => {
         const track = this.currentTrack;
         if (track && duration > 0) track.duration = duration;
         this.updatePlaybackState();
+        const pending = this._pendingStart;
+        if (pending) {
+          this._pendingStart = null;
+          if (pending.token !== this._playToken) return;
+          if (pending.time > 0) {
+            const max = duration > 0 ? Math.max(0, duration - 0.15) : pending.time;
+            this.audio.seek(Math.min(pending.time, max));
+          }
+          if (pending.autoplay) {
+            this.audio.play().then((ok) => {
+              if (pending.token !== this._playToken) return;
+              this.state.playing = !!ok;
+              this.persist();
+            });
+          } else {
+            this.state.playing = false;
+            this.persist();
+          }
+        }
       }),
       this.audio.on('volume', () => this.persistSoon()),
       this.audio.on('mute', () => this.persistSoon()),
@@ -3062,6 +3154,7 @@ export class PlayerEngine {
   // 拖音量/滚轮调音量会每帧触发一次 persist，同步写 localStorage 会卡住主线程。
   // 这里合并到 300ms 后写一次。
   persistSoon() {
+    if (!this._ready) return;
     if (this._persistTimer) return;
     this._persistTimer = setTimeout(() => {
       this._persistTimer = 0;
@@ -3071,6 +3164,13 @@ export class PlayerEngine {
 
   persist() {
     if (this.destroyed) return;
+    const current = this.currentTrack;
+    const pending = this._pendingStart;
+    const audioTime = Number(this.audio.position) || 0;
+    const currentTime = pending ? pending.time : audioTime;
+    const wasPlaying = pending
+      ? pending.autoplay && pending.token === this._playToken
+      : (!this.audio.paused && !this.audio.ended && this.state.playing);
     const data = {
       skinId: this.settings.skinId,
       zoom: this.state.zoom,
@@ -3096,7 +3196,18 @@ export class PlayerEngine {
       deskLyricOnTop: this.deskLyric ? this.deskLyric.onTop : this.settings.deskLyricOnTop,
       deskLyricBox: this.deskLyric && this.deskLyric.dragged ? this.deskLyric.box : (this.settings.deskLyricBox || null),
       currentIndex: this.playSource === 'local' ? this.state.currentIndex : this.localIndex,
-      scroll: this.state.scroll,
+      scroll: this.playSource === 'local' ? this.state.scroll : (Number(this.settings.scroll) || 0),
+      // 刷新恢复：播放来源（本地/在线）、在线歌单与曲目、进度、是否正在播放
+      playSource: this.playSource,
+      onlineQueueId: this.onlineQueueId || '',
+      onlineQueueName: this.onlineQueueName || '',
+      onlineIndex: this.onlineIndex,
+      onlineTrackId: this.playSource === 'online' && current ? current.id : '',
+      onlineScroll: this.playSource === 'online' ? this.state.scroll : (Number(this.settings.onlineScroll) || 0),
+      onlinePlaylistId: (this.browserView && this.browserView.onlinePlaylist) || this.settings.onlinePlaylistId || '',
+      playbackLoaded: !!(pending || this.audio.el.getAttribute('src')),
+      currentTime,
+      wasPlaying,
       // 音量、静音、均衡器以前完全不落盘：调好的 EQ 一刷新就没了
       volume: this.audio.volume,
       muted: this.audio.muted,

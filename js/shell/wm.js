@@ -233,6 +233,31 @@ export class Win {
     return { x: this.el.offsetLeft, y: this.el.offsetTop, w: this.el.offsetWidth, h: this.el.offsetHeight };
   }
 
+  // 从桌面会话存档恢复窗口：位置/尺寸、最大化/最小化。
+  applySession(snap) {
+    if (!snap) return;
+    const b = snap.bounds;
+    if (b && Number.isFinite(b.x) && Number.isFinite(b.y) && b.w > 0 && b.h > 0) {
+      this.el.style.width = `${Math.max(this.minW, b.w)}px`;
+      this.el.style.height = `${Math.max(this.minH, b.h)}px`;
+      this.el.style.left = `${b.x}px`;
+      this.el.style.top = `${b.y}px`;
+    }
+    if (snap.state === 'max' && this.maximizable) {
+      this.restoreBounds = snap.restoreBounds || (b ? { ...b } : null);
+      this.state = 'max';
+      this.el.dataset.state = 'max';
+      this.applyBounds();
+    } else if (snap.state === 'min') {
+      this.minimize();
+    } else {
+      this.state = 'normal';
+      this.el.dataset.state = 'normal';
+    }
+    this.onResize?.();
+    bus.emit('window:state', this);
+  }
+
   close() {
     if (this._closing) return;
     if (this.closeGuard && this.closeGuard() === false) return;
@@ -278,9 +303,11 @@ export class Win {
     const up = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
+      bus.emit('window:bounds', this);
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
   }
 
   startResize(e, dir) {
@@ -311,10 +338,13 @@ export class Win {
     const up = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
       this.onResize?.();
+      bus.emit('window:bounds', this);
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
   }
 }
 
