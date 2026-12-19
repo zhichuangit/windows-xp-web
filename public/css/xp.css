@@ -159,7 +159,13 @@ img { -webkit-user-drag: none; user-select: none; }
 .xp-window.dialog { border-radius: 8px 8px 0 0; }
 .xp-window[data-state="max"] { border-radius: 0; padding: 0 3px 0; }
 .xp-window[data-state="min"] { display: none; }
-.xp-window.closing { opacity: 0; transform: scale(0.97); transition: 0.08s ease-out; }
+/* 打开渐显、关闭渐隐：时长与 wm.js 中 WIN_OPEN_MS / WIN_CLOSE_MS 对应。 */
+.xp-window.xp-opening { animation: xp-window-open 0.3s ease-out both; }
+.xp-window.closing { pointer-events: none; opacity: 0; transform: scale(0.97); transition: opacity 0.28s ease-in, transform 0.28s ease-in; }
+@keyframes xp-window-open {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
 
 /* 无边框窗口：皮肤自己就是窗口。去掉蓝边、圆角、内边距和阴影，
    只保留一个透明容器，让画布直接贴在桌面上。 */

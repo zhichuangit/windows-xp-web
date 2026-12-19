@@ -4,6 +4,9 @@ import { iconURL } from './icons.js';
 import { showMenu } from './menu.js';
 
 let seq = 0;
+// 窗口开合渐显渐隐时长；与 xp.css 中 .xp-opening / .closing 的过渡保持一致。
+const WIN_OPEN_MS = 300;
+const WIN_CLOSE_MS = 280;
 
 export class Win {
   constructor(wm, spec) {
@@ -95,6 +98,13 @@ export class Win {
 
     wm.layer.append(this.el);
     wm.windows.push(this);
+    // 打开时渐显：结束后移除类名，避免从任务栏还原窗口时重播动画。
+    this.el.classList.add('xp-opening');
+    this._openTimer = setTimeout(() => this.el.classList.remove('xp-opening'), WIN_OPEN_MS + 60);
+    this.el.addEventListener('animationend', () => {
+      clearTimeout(this._openTimer);
+      this.el.classList.remove('xp-opening');
+    }, { once: true });
     this.focus();
     bus.emit('window:open', this);
   }
@@ -224,17 +234,29 @@ export class Win {
   }
 
   close() {
+    if (this._closing) return;
     if (this.closeGuard && this.closeGuard() === false) return;
     if (this.spec.onBeforeClose && this.spec.onBeforeClose(this) === false) return;
+    this._closing = true;
+    clearTimeout(this._openTimer);
+    // 先移除打开动画类，再触发渐隐过渡。
+    this.el.classList.remove('xp-opening');
+    // 强制一次样式计算，确保从当前透明/缩放状态开始过渡。
+    void this.el.offsetWidth;
     this.el.classList.add('closing');
     const finish = () => {
+      if (this._closed) return;
+      this._closed = true;
       this.el.remove();
       this.wm.windows = this.wm.windows.filter((w) => w !== this);
       if (this.wm.active === this) this.wm.blurAll();
       this.onClose?.();
       bus.emit('window:close', this);
     };
-    setTimeout(finish, 70);
+    this.el.addEventListener('transitionend', (e) => {
+      if (e.target === this.el && e.propertyName === 'opacity') finish();
+    });
+    setTimeout(finish, WIN_CLOSE_MS + 60);
     bus.emit('window:closing', this);
   }
 
