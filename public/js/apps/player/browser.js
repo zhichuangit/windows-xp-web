@@ -38,7 +38,8 @@ export class BrowserView {
     this.query = '';
     this.mode = '';            // 'skinned' | 'builtin'
     this.tab = Number(engine.state.browserTab) === 1 ? 1 : 0; // 皮肤版：0 音乐窗（在线） / 1 本地管理
-    this.onlinePlaylist = '';
+    // 刷新后回到音乐窗上次选中的歌单（与「正在播放的在线队列」是两回事，允许不同）。
+    this.onlinePlaylist = engine.settings.onlinePlaylistId || (engine.playSource === 'online' ? engine.onlineQueueId : '') || '';
     this.onlineLoading = false;
     this.onlineError = '';
     this.onlineRetryAt = 0;
@@ -131,6 +132,7 @@ export class BrowserView {
       if (!this.onlinePlaylist || !cat.playlists.some((p) => p.id === this.onlinePlaylist)) {
         this.onlinePlaylist = (cat.playlists.find((p) => p.id === 'all') || cat.playlists[0] || {}).id || '';
       }
+      eng.settings.onlinePlaylistId = this.onlinePlaylist;
       this.sig = '';
       this.lastTick = 0;
       if (this.root) this.tick(true);
@@ -453,6 +455,8 @@ export class BrowserView {
       if (id && id !== this.onlinePlaylist) {
         this.onlinePlaylist = id;
         this.query = '';
+        eng.settings.onlinePlaylistId = id;
+        eng.persistSoon();
         const q = this.root.querySelector('[data-role=q]');
         if (q) q.value = '';
         this.sig = '';

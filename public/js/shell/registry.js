@@ -2,6 +2,7 @@
 import { runtime } from './runtime.js';
 import { dialog, promptBox, alertBox } from './dialog.js';
 import { ICONS } from './icons.js';
+import { sanitizeSessionArgs, saveWindowSessionSoon } from './window-session.js';
 
 const LOADERS = {
   player: () => import('../apps/player/index.js'),
@@ -131,7 +132,14 @@ export async function launch(id, args = {}) {
   }
   try {
     const mod = await loader();
-    return mod.open(args);
+    const win = await mod.open(args);
+    // 记下重新打开这个窗口所需的程序 id 与参数，供刷新后的桌面会话恢复使用。
+    if (win && win.spec && !win.__restore) {
+      win.__restore = { appId: id, args: sanitizeSessionArgs(args) };
+    }
+    // open() 是异步的：会话防抖存档可能早于 __restore 落定，这里补一次，避免新开的窗口没进存档。
+    if (win && win.spec) saveWindowSessionSoon();
+    return win;
   } catch (err) {
     console.error(err);
     return alertBox(`程序启动失败：${err.message}`, 'Windows', 'error');

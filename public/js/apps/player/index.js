@@ -25,6 +25,19 @@ let destroying = false;
 let inited = false;
 let subPos = {};           // 子窗口最后的位置（藏起来再显示时回到原处）
 let trayIcon = null;       // 通知区域的千千静听托盘图标
+let savedLayout = null;    // 上次刷新前的播放器窗口布局
+let restoringLayout = false;
+let layoutSaveTimer = 0;
+const LAYOUT_KEY = 'qy-web-player-window-layout-v1';
+
+function readStoredLayout() {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    return data && data.v === 1 && data.main ? data : null;
+  } catch { return null; }
+}
 
 // 启动后在右下角挂上托盘图标；单击托盘图标显示/收起主窗口，右键是千千静听的托盘菜单
 function addTray() {
@@ -74,6 +87,33 @@ function setPos(key, x, y) {
   w.el.style.left = `${Math.round(x)}px`;
   w.el.style.top = `${Math.round(y)}px`;
 }
+
+function saveLayoutNow() {
+  if (!win || !wins.main || !inited || destroying || restoringLayout) return;
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = 0;
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+      v: 1,
+      main: posOf('main'),
+      mainMin: wins.main.state === 'min',
+      mainPrevState: wins.main.prevState || 'normal',
+      subPos: { ...subPos },
+      attached: [...attached],
+    }));
+  } catch { /* 隐私模式/配额满：不影响播放器 */ }
+}
+
+function scheduleLayoutSave() {
+  if (!inited || destroying || restoringLayout || layoutSaveTimer) return;
+  layoutSaveTimer = setTimeout(() => {
+    layoutSaveTimer = 0;
+    saveLayoutNow();
+  }, 120);
+}
+
+// 关闭/刷新页面前同步落盘，确保最后拖动的位置不会丢。
+window.addEventListener('pagehide', () => { if (engine) saveLayoutNow(); });
 
 function defaultSubPos(key) {
   const m = posOf('main') || { x: 8, y: 8 };
@@ -145,6 +185,7 @@ function moveWindow(key, x, y) {
     setPos(key, nx, ny);
     subPos[key] = { x: Math.round(nx), y: Math.round(ny) };
   }
+  scheduleLayoutSave();
 }
 
 function onWindowDragEnd(key) {
@@ -160,6 +201,7 @@ function onWindowDragEnd(key) {
     if (snapSubToMain(key)) attached.add(key);
     else attached.delete(key);
   }
+  scheduleLayoutSave();
 }
 
 // 音乐窗默认贴到主窗口组的右边（优先照清单 BrowserWnd2 相对 PlayerWnd 的偏移），
@@ -227,8 +269,9 @@ function openBrowserWindow() {
   subPos.browser = { x: pos.x, y: pos.y };
   engine.attachTarget('browser', body.querySelector('.player-canvas'), body.querySelector('.player-stage'));
   engine.attachBrowserView(body.querySelector('.player-browser-view'));
-  attached.add('browser');
+  if (!restoringLayout || (savedLayout?.attached || []).includes('browser')) attached.add('browser');
   applyTop();
+  scheduleLayoutSave();
   return w;
 }
 
@@ -271,8 +314,9 @@ function openPanelWindow(key) {
   wins[key] = w;
   subPos[key] = { x: pos.x, y: pos.y };
   engine.attachTarget(key, body.querySelector('.player-canvas'), body.querySelector('.player-stage'));
-  attached.add(key);
+  if (!restoringLayout || (savedLayout?.attached || []).includes(key)) attached.add(key);
   applyTop();
+  scheduleLayoutSave();
   return w;
 }
 
@@ -284,6 +328,7 @@ function closePanelWindow(key) {
   attached.delete(key);
   engine?.detachTarget(key);
   w.close();
+  scheduleLayoutSave();
 }
 
 function syncPanels() {
@@ -340,6 +385,18 @@ function fit(size) {
   const zoom = engine.state.zoom || 1;
   const w = Math.min(a.w - 8, Math.max(40, preferred.w));
   const h = Math.min(a.h - 8, Math.max(16, preferred.h));
+  // 刷新恢复：主窗回到上次拖到的位置（尺寸仍跟随当前皮肤/缩放），不再整组重新居中。
+  if (restoringLayout && savedLayout?.main) {
+    const p = savedLayout.main;
+    const keep = Math.min(w, 80);
+    const lo = -w + keep;
+    const hi = Math.max(lo, a.w - keep);
+    const nx = Math.min(Math.max(Number(p.x) || 0, lo), hi);
+    const ny = Math.min(Math.max(Number(p.y) || 0, 0), Math.max(0, a.h - 24));
+    wins.main.setBounds({ x: nx, y: ny, w, h });
+    placed = true;
+    return;
+  }
   if (!placed) {
     let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
     const keys = ['player', ...PANEL_KEYS.filter((k) => engine.panelShown(k))];
@@ -378,11 +435,13 @@ function fit(size) {
     const ny = Math.min(Math.max(p.y, 0), Math.max(0, a.h - 24));
     wins.main.setBounds({ x: nx, y: ny, w, h });
   }
+  scheduleLayoutSave();
 }
 
 function resetWindowLayout() {
   if (!engine) return;
   placed = false;
+  savedLayout = null;
   attached.clear();
   fit(engine.preferredSize());
   if (wins.browser) {
@@ -391,6 +450,7 @@ function resetWindowLayout() {
     subPos.browser = pos;
     attached.add('browser');
   }
+  scheduleLayoutSave();
 }
 
 export async function open(args = {}) {
@@ -407,6 +467,10 @@ export async function open(args = {}) {
   mainMin = false;
   destroying = false;
   inited = false;
+  restoringLayout = false;
+  savedLayout = readStoredLayout();
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = 0;
 
   const host = document.createElement('div');
   host.className = 'player-app';
@@ -494,6 +558,7 @@ export async function open(args = {}) {
     if (min) setSubsVisible(false);
     else if (engine && !engine.state.compact) setSubsVisible(true);
     engine?.setVisible(!min);
+    scheduleLayoutSave();
   });
   win.spec.onBeforeClose = () => { off(); return true; };
   window.__player = engine;
@@ -505,9 +570,20 @@ export async function open(args = {}) {
     engine.applyOnTop();
     addTray();
     trayIcon?.setTitle(engine.getTitle());
+    const canRestore = !!(savedLayout && savedLayout.main && Number.isFinite(Number(savedLayout.main.x)));
+    restoringLayout = canRestore;
+    if (canRestore) {
+      placed = true;
+      subPos = { ...(savedLayout.subPos || {}) };
+      attached = new Set((Array.isArray(savedLayout.attached) ? savedLayout.attached : []).filter((k) => WINDOW_KEYS.includes(k)));
+    }
     fit();
     syncPanels();
+    restoringLayout = false;
+    if (canRestore && savedLayout.mainMin) win.minimize();
+    saveLayoutNow();
   } catch (err) {
+    restoringLayout = false;
     console.error('[player] 初始化失败', err);
     engine?.showToast?.('播放器启动失败：' + (err && err.message ? err.message : err), 6000);
     if (win) setTimeout(() => win && win.close(), 1200);

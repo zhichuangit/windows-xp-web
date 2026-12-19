@@ -54,6 +54,8 @@ class Explorer {
     // 别的窗口删了东西，这里要跟着变
     this.offBus = bus.on('fs:change', () => this.refresh());
     this.win.spec.onBeforeClose = () => { this.offBus?.(); return true; };
+    // 刷新后恢复到这个资源管理器最后停留的文件夹/目录，而不是最初打开的目录。
+    this.win.__sessionArgs = () => ({ id: this.node.id });
     return this.win;
   }
 
