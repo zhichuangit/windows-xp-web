@@ -154,6 +154,10 @@ export class Renderer {
     // 拆分成独立窗口后，每块画布只画自己那一块面板（only = main/lyric/playlist/eq）；
     // 没有 only 的老调用方（单窗模式）仍按老逻辑整幅场景都画。
     const only = this.only || '';
+    if (only === 'browser') {
+      if (app.state.showBrowser && panels.browser) this.drawBrowser(panels.browser);
+      return;
+    }
     if (only === 'lyric') {
       if (app.state.showLyric && panels.lyric) this.drawLyric(panels.lyric);
       return;
@@ -342,6 +346,197 @@ export class Renderer {
     if (pressed) return 2;
     if (hover) return 1;
     return 0;
+  }
+
+  // ------------------------------------------------------------ 音乐窗外壳
+  // 皮肤里的 browser_window 布局在服务端没填 layout.width/height，映射时用整窗贴图尺寸做源坐标。
+  browserSrc(layout) {
+    const bg = this.app.skin.image(layout.background);
+    return {
+      w: layout.width > 0 ? layout.width : (bg ? bg.w : 1) || 1,
+      h: layout.height > 0 ? layout.height : (bg ? bg.h : 1) || 1,
+    };
+  }
+
+  browserMap(layout, rect, panel) {
+    const src = this.browserSrc(layout);
+    const sx = panel.w / src.w;
+    const sy = panel.h / src.h;
+    return {
+      x: panel.x + rect.left * sx,
+      y: panel.y + rect.top * sy,
+      w: rect.width * sx,
+      h: rect.height * sy,
+    };
+  }
+
+  drawBrowserSprite(layout, tag, panel, opts) {
+    const app = this.app;
+    const skin = app.skin;
+    const el = skin.el(layout, tag);
+    if (!el || !el.rect) return;
+    const image = skin.image(el.attrs.image || el.attrs.ckbox_image);
+    if (!image) return;
+    const box = this.browserMap(layout, el.rect, panel);
+    if (opts.square) {
+      // 勾选框素材只有方块本身，按底条高度画在左边
+      box.w = Math.min(box.w, box.h);
+    }
+    if (box.w <= 1 || box.h <= 1) return;
+    const frames = frameCount(image);
+    const frame = Math.max(0, Math.min(frames - 1, opts.state || 0));
+    const ctx = this.ctx;
+    let fw = image.w / frames;
+    // 四帧横条（按钮/页签）按帧切；单帧贴图整张画
+    if (frames > 1) {
+      const sx = frame * fw;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image.img, sx, 0, fw, image.h, Math.round(box.x), Math.round(box.y), Math.round(box.w), Math.round(box.h));
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image.img, 0, 0, image.w, image.h, Math.round(box.x), Math.round(box.y), Math.round(box.w), Math.round(box.h));
+    }
+    ctx.imageSmoothingEnabled = false;
+    if (opts.action) {
+      this.pushHit({
+        kind: 'button', tag, action: opts.action,
+        x: box.x, y: box.y, w: Math.max(8, box.w), h: Math.max(8, box.h), panel: 'browser',
+      });
+    }
+  }
+
+  drawBrowser(panel) {
+    const app = this.app;
+    const skin = app.skin;
+    const layout = skin.layout('browser');
+    const ctx = this.ctx;
+    this.pushHit({ kind: 'panel', panel: 'browser', x: panel.x, y: panel.y, w: panel.w, h: panel.h });
+
+    const hover = (tag) => app.pointer.hoverTag === tag && !app.pointer.dragging;
+    const pressed = (tag) => app.pointer.pressedTag === tag;
+    const stateOf = (tag) => (pressed(tag) ? 2 : (hover(tag) ? 1 : 0));
+
+    if (app.browserHasChrome() && layout) {
+      this.drawPanelBackground(layout, panel);
+
+      this.drawBrowserSprite(layout, 'backward', panel, { state: stateOf('backward'), action: 'browserback' });
+      this.drawBrowserSprite(layout, 'forward', panel, { state: stateOf('forward'), action: 'browserforward' });
+      this.drawBrowserSprite(layout, 'refresh', panel, { state: stateOf('refresh'), action: 'browserrefresh' });
+      this.drawBrowserSprite(layout, 'close', panel, { state: stateOf('close'), action: 'hide' });
+
+      // 顶行两个页签：音乐窗（介绍）/ 本地管理；激活态用素材第 3 帧
+      const tab = app.state.browserTab === 1 ? 1 : 0;
+      const tabState = (tag, active) => (active ? 2 : (hover(tag) ? 1 : 0));
+      this.drawBrowserSprite(layout, 'minibtn', panel, { state: tabState('minibtn', tab === 0), action: 'browsertab0' });
+      this.drawBrowserSprite(layout, 'downloadbtn', panel, { state: tabState('downloadbtn', tab === 1), action: 'browsertab1' });
+
+      // 底条左侧：启动时自动显示（勾选框素材 + 文字）
+      const st = skin.el(layout, 'startup');
+      if (st && st.rect) {
+        const box = this.browserMap(layout, st.rect, panel);
+        const side = Math.min(box.h, box.w);
+        const on = !!app.state.browserAutoStart;
+        const hot = hover('startup') || pressed('startup');
+        const img = skin.image(st.attrs.ckbox_image);
+        let drew = false;
+        if (img) {
+          const frames = frameCount(img);
+          const state = on ? (hot ? Math.min(3, frames - 1) : Math.min(2, frames - 1)) : (hot ? Math.min(1, frames - 1) : 0);
+          const fw = img.w / frames;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img.img, state * fw, 0, fw, img.h, Math.round(box.x), Math.round(box.y), Math.round(side), Math.round(side));
+          ctx.imageSmoothingEnabled = false;
+          drew = true;
+        }
+        if (!drew) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(210,220,232,.8)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(Math.round(box.x) + 0.5, Math.round(box.y) + 0.5, Math.round(side) - 1, Math.round(side) - 1);
+          if (on) {
+            ctx.strokeStyle = '#2f7fc1';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(box.x + side * 0.22, box.y + side * 0.52);
+            ctx.lineTo(box.x + side * 0.44, box.y + side * 0.74);
+            ctx.lineTo(box.x + side * 0.8, box.y + side * 0.26);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        const size = parseFloat(st.attrs.font_size) || 12;
+        const color = st.attrs.color || '#e8eef5';
+        this.drawCaptionFit('启动时自动显示', {
+          x: box.x + side + 4, y: box.y - 1, w: Math.max(20, box.w - side - 2), h: side + 2,
+        }, size, color, 'left', st.attrs.font);
+        this.pushHit({ kind: 'button', tag: 'startup', action: 'browserautostart', x: box.x, y: box.y, w: box.w, h: Math.max(8, box.h), panel: 'browser' });
+      }
+
+      // 底条右侧：链接文字（无线上站点时点击回到音乐窗介绍页）
+      const lk = skin.el(layout, 'linktxt');
+      if (lk && lk.rect) {
+        const box = this.browserMap(layout, lk.rect, panel);
+        const text = '千音爱听音乐窗';
+        const hot = hover('linktxt');
+        const color = hot ? '#145abe' : (lk.attrs.color || '#5c7c9c');
+        const size = parseFloat(lk.attrs.font_size) || 12;
+        this.drawCaptionFit(text, { x: box.x - 2, y: box.y, w: box.w + 2, h: box.h }, size, color, 'right', lk.attrs.font);
+        if (hot) {
+          let px = Math.max(8, Math.min(Math.round(size) - 1, Math.round(box.h) + 1));
+          ctx.save();
+          ctx.font = `${px}px ${fontStack(lk.attrs.font)}`;
+          while (px > 8 && ctx.measureText(text).width > box.w - 1) { px -= 1; ctx.font = `${px}px ${fontStack(lk.attrs.font)}`; }
+          const tw = ctx.measureText(text).width;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(Math.round(box.x + box.w - tw), Math.round(box.y + box.h - 2) + 0.5);
+          ctx.lineTo(Math.round(box.x + box.w), Math.round(box.y + box.h - 2) + 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+        this.pushHit({ kind: 'button', tag: 'linktxt', action: 'browserlink', x: box.x, y: box.y, w: Math.max(10, box.w), h: Math.max(8, box.h), panel: 'browser' });
+      }
+      return;
+    }
+
+    // 没有音乐窗皮肤的：内置深色圆角版式（560×440 或清单给出的 BrowserWnd 尺寸）
+    const w = panel.w;
+    const h = panel.h;
+    ctx.save();
+    ctx.fillStyle = '#16181d';
+    ctx.strokeStyle = 'rgba(255,255,255,.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(panel.x + 0.5, panel.y + 0.5, w - 1, h - 1, 10);
+    else ctx.rect(panel.x + 0.5, panel.y + 0.5, w - 1, h - 1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    this.drawCaptionFit('音乐窗', { x: panel.x + 16, y: panel.y + 7, w: 100, h: 22 }, 15, '#f0f2f5', 'left', 'Microsoft YaHei UI');
+
+    const closeBox = { x: panel.x + w - 28, y: panel.y + 8, w: 18, h: 18 };
+    const closeHot = hover('close');
+    if (closeHot) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,.14)';
+      ctx.fillRect(closeBox.x, closeBox.y, closeBox.w, closeBox.h);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.strokeStyle = closeHot ? '#ffffff' : 'rgba(200,205,212,.9)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(closeBox.x + 4.5, closeBox.y + 4.5);
+    ctx.lineTo(closeBox.x + closeBox.w - 4.5, closeBox.y + closeBox.h - 4.5);
+    ctx.moveTo(closeBox.x + closeBox.w - 4.5, closeBox.y + 4.5);
+    ctx.lineTo(closeBox.x + 4.5, closeBox.y + closeBox.h - 4.5);
+    ctx.stroke();
+    ctx.restore();
+    this.pushHit({ kind: 'button', tag: 'close', action: 'hide', x: closeBox.x, y: closeBox.y, w: closeBox.w, h: closeBox.h, panel: 'browser' });
   }
 
   // ------------------------------------------------------------ 播放器

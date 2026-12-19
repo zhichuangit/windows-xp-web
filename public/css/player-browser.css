@@ -1,0 +1,188 @@
+/* 音乐窗内容页：由 browser.js 生成，贴在皮肤 <browser> 矩形或内置版式的内容区里 */
+.player-browser-view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.pb-root {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: auto;
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "SimSun", sans-serif;
+  font-size: 12px;
+  color: #22303c;
+  background: #fff;
+  user-select: none;
+}
+.pb-scale {
+  position: relative;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: inherit;
+}
+.pb-view { position: absolute; inset: 0; display: flex; overflow: hidden; }
+.pb-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.pb-grow { flex: 1 1 auto; min-width: 0; }
+.pb-empty { padding: 18px 14px; color: #7d8f9f; line-height: 1.7; }
+.pb-empty-dark { color: #9aa4b2; }
+
+/* ---------- 音乐窗介绍页（皮肤版页签 1） ---------- */
+.pb-intro { flex-direction: column; background: #fff; }
+.pb-intro .pb-scroll { padding: 14px 16px 70px; }
+.pb-status-card {
+  display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px;
+  border: 1px solid #cbe2f4; border-radius: 10px;
+  background: linear-gradient(135deg, #eaf3fb 0%, #f7fbff 100%);
+  color: #1f2933;
+}
+.pb-spin {
+  width: 16px; height: 16px; flex: 0 0 auto; margin-top: 3px;
+  border: 2px solid #c7ddf1; border-top-color: #2f6fbb; border-radius: 50%;
+  animation: pb-spin .9s linear infinite;
+}
+@keyframes pb-spin { to { transform: rotate(360deg); } }
+.pb-status-main h2 { margin: 0 0 4px; font-size: 16px; line-height: 22px; font-weight: 600; color: #1f2933; }
+.pb-status-main p { margin: 0; font-size: 11.5px; line-height: 18px; color: #67727e; }
+.pb-cta {
+  margin: 10px 0 0; height: 24px; padding: 0 12px; display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid #a8bbcc; border-radius: 3px; background: linear-gradient(#ffffff, #f1f6fb);
+  color: #12588f; font: 12px/18px "SimSun", "宋体", serif; cursor: pointer; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 1px 1px rgba(30, 60, 90, .06);
+}
+.pb-cta svg { width: 12px; height: 12px; flex: 0 0 auto; fill: #3c6d97; }
+.pb-cta:hover { background: linear-gradient(#f7fcff, #e2f0fd); border-color: #7fb0da; color: #0b71b8; }
+.pb-cta:active { background: linear-gradient(#d8e9f8, #cbe0f5); border-color: #5f97c9; box-shadow: inset 0 1px 3px rgba(20, 55, 85, .28); }
+.pb-intro h3 { margin: 12px 0 2px; font-size: 13px; font-weight: 600; color: #1f2933; }
+.pb-section-sub { margin: 0 0 8px; font-size: 11px; line-height: 17px; color: #67727e; }
+.pb-features { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pb-feature {
+  display: flex; gap: 9px; min-height: 58px; padding: 8px 10px;
+  border: 1px solid #e1e5ea; border-radius: 8px; background: #fff;
+}
+.pb-feature svg { flex: 0 0 auto; width: 22px; height: 22px; color: #2f6fbb; }
+.pb-feature b { display: block; margin-bottom: 2px; font-size: 12.5px; font-weight: 600; color: #1f2933; }
+.pb-feature span { display: block; font-size: 11px; line-height: 17px; color: #67727e; }
+.pb-foot-note { margin: 10px 0 0; font-size: 10.5px; line-height: 16px; color: #67727e; text-align: center; }
+
+.pb-mini-player {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 54px; display: flex; align-items: center; gap: 8px;
+  padding: 5px 10px; border-top: 1px solid #e1e5ea; background: rgba(255, 255, 255, .97);
+  box-shadow: 0 -2px 10px rgba(31, 41, 51, .06);
+}
+.pb-meta { flex: 1 1 auto; min-width: 0; }
+.pb-meta b, .pb-meta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-meta b { font-size: 12px; font-weight: 600; color: #1f2933; }
+.pb-meta span { font-size: 10.5px; color: #67727e; }
+.pb-mini-ctl { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.pb-mini-ctl button {
+  width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 1px solid #e1e5ea; border-radius: 4px; background: #fff; color: #2f6fbb; cursor: pointer;
+}
+.pb-mini-ctl button:hover { background: #eef6fd; border-color: #9cc8e8; }
+.pb-mini-ctl button:active { background: #dcecf9; }
+.pb-mini-ctl button svg, .pb-mini-ctl button span { width: 13px; height: 13px; display: block; fill: currentColor; }
+.pb-mini-ctl button span svg { display: block; }
+.pb-mini-player input[type=range] { height: 16px; accent-color: #2f6fbb; cursor: pointer; }
+.pb-mini-player [data-role=seek] { width: 96px; }
+.pb-mini-player [data-role=vol] { width: 52px; }
+.pb-time { font-size: 10px; color: #67727e; white-space: nowrap; min-width: 68px; text-align: center; }
+
+/* ---------- 本地管理（皮肤版页签 2） ---------- */
+.pb-local { background: #fff; }
+.pb-tree {
+  width: 118px; flex: 0 0 auto; padding: 4px 0 0; border-right: 1px solid #cfd9e2; background: #f2f7fb;
+}
+.pb-node {
+  display: flex; align-items: center; padding: 6px 10px 6px 8px; color: #28425a;
+  border-bottom: 1px solid #e2ecf4; cursor: default;
+}
+.pb-node:hover { background: #e6f1fa; }
+.pb-node.on { background: #fff; border-left: 3px solid #2f7fc1; padding-left: 5px; font-weight: 700; }
+.pb-cap { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-caret { flex: 0 0 auto; margin-left: 4px; display: block; }
+.pb-pane { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: #fff; }
+.pb-tbar {
+  display: flex; align-items: center; gap: 6px; padding: 3px 6px;
+  border-bottom: 1px solid #cfd9e2; background: #eef4fa;
+}
+.pb-btn {
+  height: 22px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 1px solid #a8bbcc; border-radius: 3px; background: linear-gradient(#ffffff, #f1f6fb);
+  color: #23405c; font: 12px/18px "SimSun", "宋体", serif; cursor: pointer; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 1px 1px rgba(30, 60, 90, .06);
+}
+.pb-btn svg { width: 12px; height: 12px; flex: 0 0 auto; color: #3c6d97; }
+.pb-btn:hover { background: linear-gradient(#f7fcff, #e2f0fd); border-color: #7fb0da; color: #123d63; }
+.pb-btn:active { background: linear-gradient(#d8e9f8, #cbe0f5); border-color: #5f97c9; box-shadow: inset 0 1px 3px rgba(20, 55, 85, .28); }
+.pb-q {
+  height: 22px; width: 140px; min-width: 60px; padding: 0 6px; border: 1px solid #a8bbcc; border-radius: 3px;
+  background: #fff; color: #22303c; font: 12px/18px "SimSun", "宋体", serif; outline: none; user-select: text;
+}
+.pb-q:focus { outline: 2px solid #7dbce8; outline-offset: -1px; }
+.pb-q-dark { width: 100%; background: #0f1115; border-color: #3a3f4a; color: #e6e9ee; }
+.pb-table { background: #fff; }
+.pb-grid { display: grid; grid-template-columns: 28px minmax(110px, 1.6fr) minmax(70px, 1fr) 44px minmax(60px, 1fr); align-items: center; }
+.pb-grid3 { display: grid; grid-template-columns: 34px minmax(120px, 1.8fr) minmax(80px, 1fr) 48px; align-items: center; }
+.pb-hd {
+  position: sticky; top: 0; z-index: 2; height: 24px; background: #eef2f6; border-bottom: 1px solid #cfd9e2;
+  color: #33495c; font-weight: 700;
+}
+.pb-hd span, .pb-row > span, .pb-row.pb-grid > span { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-row { height: 22px; border-bottom: 1px solid #eff3f7; color: #22303c; cursor: default; }
+.pb-row:hover { background: #eff7ff; }
+.pb-row.playing { background: #dceaf7; color: #0f3557; font-weight: 600; }
+.pb-nm { color: #1f3b57; }
+.pb-dim { color: #6d829a; }
+.pb-foot {
+  display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid #cfd9e2;
+  background: #eef4fa; color: #2b4257; white-space: nowrap; overflow: hidden;
+}
+.pb-foot [data-role=local-now] { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 内置深色版式（没有音乐窗皮肤的 106 套） ---------- */
+.pb-root[data-mode=builtin] { background: #16181d; color: #e7eaf0; }
+.pb-builtin { flex-direction: column; background: #16181d; color: #e7eaf0; }
+.pb-tabs { display: flex; gap: 6px; padding: 8px 10px 4px; flex: 0 0 auto; }
+.pb-tab {
+  height: 24px; padding: 0 14px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: #b8bfcb; font: 13px "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; cursor: pointer;
+}
+.pb-tab:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+.pb-tab.on { background: #2d5f9a; color: #fff; border-color: #4079b8; }
+.pb-builtin-head {
+  display: flex; justify-content: space-between; align-items: center; padding: 2px 14px 6px;
+  font-size: 11px; color: #a3adbb; flex: 0 0 auto;
+}
+.pb-searchbar { padding: 0 12px 6px; flex: 0 0 auto; }
+.pb-builtin-list { background: #1b1e24; margin: 0 10px; border: 1px solid #2b3039; border-radius: 4px; }
+.pb-builtin-list .pb-list-hd {
+  position: sticky; top: 0; z-index: 2; height: 24px; background: #232830; color: #bac3d0;
+  border-bottom: 1px solid #343b46; font-size: 11px;
+}
+.pb-builtin-list .pb-row { height: 26px; border-bottom: 1px solid #262b33; color: #dfe4ec; cursor: default; }
+.pb-builtin-list .pb-row:hover { background: #263142; }
+.pb-builtin-list .pb-row.on { background: #244a78; color: #fff; }
+.pb-builtin-list .pb-dim { color: #93a0b3; }
+.pb-builtin-list .pb-row.on .pb-dim { color: #d5e3f7; }
+.pb-builtin-foot {
+  display: flex; justify-content: space-between; gap: 10px; padding: 7px 14px 8px;
+  font-size: 11px; color: #8d98a8; flex: 0 0 auto; white-space: nowrap; overflow: hidden;
+}
+.pb-builtin-foot span { overflow: hidden; text-overflow: ellipsis; }
+.pb-artist-wrap { display: flex; min-height: 100%; }
+.pb-artist-col {
+  width: 108px; flex: 0 0 auto; padding: 4px; border-right: 1px solid #2b3039; background: #171a1f;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.pb-artist {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px; height: 22px; padding: 0 7px;
+  border: 0; border-radius: 3px; background: transparent; color: #b9c3d1; font: 12px "Microsoft YaHei UI", sans-serif;
+  cursor: pointer; text-align: left; overflow: hidden; white-space: nowrap;
+}
+.pb-artist span { color: #7f8b9d; font-size: 10px; flex: 0 0 auto; }
+.pb-artist:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.pb-artist.on { background: #2d5f9a; color: #fff; }
+.pb-artist.on span { color: #d6e6fa; }
+.pb-artist-rows { flex: 1 1 auto; min-width: 0; }
+.pb-artist-rows .pb-row > span { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

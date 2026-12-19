@@ -5,6 +5,7 @@ import { Renderer } from './render.js';
 import { AudioEngine } from './audio.js';
 import { parseLRC, lyricIndexAt } from './lyrics.js';
 import { DeskLyric } from './desklyric.js';
+import { BrowserView } from './browser.js';
 
 const STORE_KEY = 'qy-web-player-v2';
 const LAYOUT_KEY = 'qy-web-layout-v2';
@@ -70,6 +71,9 @@ export class PlayerEngine {
       // 千千静听原版首次打开是 2×2 四窗齐全（主窗口 + 播放列表 + 歌词秀 + 均衡器）
       showEq: true,
       showLyric: true,
+      showBrowser: false,
+      browserTab: 0,
+      browserAutoStart: false,
       compact: false,
       playing: false,
       scroll: 0,
@@ -206,6 +210,9 @@ export class PlayerEngine {
       showList: this.settings.showList !== false,
       showEq: this.settings.showEq !== false,
       showLyric: this.settings.showLyric !== false,
+      showBrowser: this.settings.showBrowser === true || this.settings.browserAutoStart === true,
+      browserTab: Number(this.settings.browserTab) === 1 ? 1 : 0,
+      browserAutoStart: this.settings.browserAutoStart === true,
       compact: !!this.settings.compact,
       visualMode: this.settings.visualMode != null ? this.settings.visualMode : null,
       wide: this.settings.wide != null ? this.settings.wide : null,
@@ -347,6 +354,10 @@ export class PlayerEngine {
     const size = this.preferredSize();
     this.opts.onSkinChange?.(size);
     this.opts.syncPanels?.();
+    if (this.browserView) {
+      this.browserView.syncLayout();
+      this.browserView.refresh();
+    }
     return size;
   }
 
@@ -708,6 +719,7 @@ export class PlayerEngine {
     const t = this.targets[key];
     if (!t) return;
     delete this.targets[key];
+    if (key === 'browser') this.detachBrowserView();
     if (this.cur === t) this.cur = this.targets.main || Object.values(this.targets)[0] || null;
     if (this.pointer && this.pointer.drag && this.pointer.drag.target === t) {
       this.pointer.drag = null;
@@ -716,11 +728,79 @@ export class PlayerEngine {
     }
   }
 
+  // ---------------------------------------------------------------- 音乐窗
+  // 尺寸规则照参考客户端 ToggleMusicWindow：
+  // 1) .skn.xml 的 BrowserWnd 优先；2) 皮肤 <browser_window> 整窗贴图尺寸；3) 内置 560×440。
+  browserSize() {
+    if (!this.skin) return null;
+    const rect = this.skin.windowRects && this.skin.windowRects.browser;
+    if (rect && rect.width > 40 && rect.height > 40) return { w: rect.width, h: rect.height };
+    const layout = this.skin.layout('browser');
+    if (layout) {
+      const img = this.skin.image(layout.background);
+      if (img && img.w > 40 && img.h > 40) return { w: img.w, h: img.h };
+      if (layout.width > 40 && layout.height > 40) return { w: layout.width, h: layout.height };
+    }
+    return { w: 560, h: 440 };
+  }
+
+  // 这套皮肤有没有音乐窗整窗外壳贴图（没有就用内置深色版式，和参考客户端一致）。
+  browserHasChrome() {
+    const layout = this.skin && this.skin.layout('browser');
+    return !!(layout && this.skin.image(layout.background));
+  }
+
+  // 内容页面放在皮肤 <browser> 矩形里；没有皮肤外壳时用内置版式的固定内边距。
+  browserContentRect() {
+    const b = this.browserSize();
+    if (!b) return { x: 0, y: 0, w: 1, h: 1 };
+    if (this.skin && this.browserHasChrome()) {
+      const layout = this.skin.layout('browser');
+      const el = this.skin.el(layout, 'browser');
+      const img = this.skin.image(layout.background);
+      if (el && el.rect) {
+        const sw = (layout.width > 0 ? layout.width : img.w) || 1;
+        const sh = (layout.height > 0 ? layout.height : img.h) || 1;
+        const sx = b.w / sw;
+        const sy = b.h / sh;
+        const r = el.rect;
+        return { x: r.left * sx, y: r.top * sy, w: r.width * sx, h: r.height * sy };
+      }
+    }
+    return { x: 12, y: 36, w: Math.max(40, b.w - 24), h: Math.max(40, b.h - 46) };
+  }
+
+  attachBrowserView(host) {
+    if (this.browserView) this.detachBrowserView();
+    if (host) this.browserView = new BrowserView(this, host);
+  }
+
+  detachBrowserView() {
+    if (this.browserView) {
+      this.browserView.destroy();
+      this.browserView = null;
+    }
+  }
+
+  toggleBrowser(force) {
+    const next = force != null ? !!force : !this.state.showBrowser;
+    if (next === this.state.showBrowser && !(next && this.state.compact)) return;
+    if (next && this.state.compact) this.state.compact = false;
+    this.state.showBrowser = next;
+    this.refit();
+    this.persist();
+  }
+
   // 面板尺寸（乘缩放），给外壳按面板逐个开窗用
   panelSize(key) {
+    const zoom = this.state.zoom || 1;
+    if (key === 'browser') {
+      const b = this.browserSize();
+      if (!b) return null;
+      return { w: Math.max(240, Math.ceil(b.w * zoom)), h: Math.max(160, Math.ceil(b.h * zoom)) };
+    }
     const pos = this.positions[key];
     if (!pos) return null;
-    const zoom = this.state.zoom || 1;
     return { w: Math.max(40, Math.ceil(pos.w * zoom)), h: Math.max(16, Math.ceil(pos.h * zoom)) };
   }
 
@@ -736,6 +816,7 @@ export class PlayerEngine {
     if (key === 'playlist') return !!this.state.showList;
     if (key === 'eq') return !!this.state.showEq;
     if (key === 'lyric') return !!this.state.showLyric;
+    if (key === 'browser') return !!this.state.showBrowser;
     return true;
   }
 
@@ -744,6 +825,7 @@ export class PlayerEngine {
     if (key === 'playlist') this.state.showList = false;
     else if (key === 'eq') this.state.showEq = false;
     else if (key === 'lyric') this.state.showLyric = false;
+    else if (key === 'browser') this.state.showBrowser = false;
     else return;
     this.persist();
     this.refit();
@@ -770,6 +852,10 @@ export class PlayerEngine {
         ? { x: base.x, y: base.y, w: mini.w, h: Math.max(16, mini.h) }
         : { x: base.x, y: base.y, w: base.w, h: base.h };
       this.miniFallback = !mini;
+    }
+    if (this.state.showBrowser && !this.state.compact) {
+      const b = this.browserSize();
+      if (b) panels.browser = { x: 0, y: 0, w: b.w, h: b.h };
     }
     this.panels = panels;
     const zoom = this.state.zoom || 1;
@@ -814,6 +900,7 @@ export class PlayerEngine {
       // lyricOffset 是用户手动微调（正数=歌词提前），必须和画歌词时用同一个时间轴。
       this.syncLyricIndex();
       this.updateDeskLyric();
+      this.browserView?.tick();
       this.computeView();
       // 60fps 全量重画在暂停时纯属白烧电：播放/拖动/菜单/频谱动画时才逐帧，
       // 其余时间降到 ~20fps，跑马灯和信息板仍然在动。
@@ -957,6 +1044,7 @@ export class PlayerEngine {
     if (tag === 'playlist') return this.state.showList;
     if (tag === 'equalizer') return this.state.showEq;
     if (tag === 'lyric') return this.state.showLyric;
+    if (tag === 'browser') return this.state.showBrowser;
     if (tag === 'mute') return this.audio.muted;
     if (tag === 'enabled') return this.audio.eqOn;
     if (tag === 'ontop') return this.state.onTop;
@@ -1019,7 +1107,8 @@ export class PlayerEngine {
       : hit && hit.panel === 'playlist' ? 'playlist'
         : hit && hit.panel === 'eq' ? 'eq'
           : hit && hit.panel === 'lyric' ? 'lyric'
-            : 'main';
+            : hit && hit.panel === 'browser' ? 'browser'
+              : 'main';
     this.menu = { x: clientX, y: clientY, hit: hit || null, stack: [kind], hover: -1, scroll: 0, page: 0 };
     this.menuLayer.classList.add('on');
     this.clampMenu();
@@ -1593,7 +1682,20 @@ export class PlayerEngine {
       case 'stop': this.stop(); break;
       case 'mute': this.audio.setMuted(!this.audio.muted); this.persistSoon(); break;
       case 'open': this.openFiles(); break;
-      case 'library': this.loadServerTracks(); break;
+      case 'library': this.toggleBrowser(); break;
+      case 'browserback': this.browserView?.scrollBy(-180); break;
+      case 'browserforward': this.browserView?.scrollBy(180); break;
+      case 'browserrefresh':
+        this.loadServerTracks({ quiet: true }).then(() => this.browserView?.refresh());
+        this.browserView?.refresh();
+        break;
+      case 'browsertab0': this.browserView?.setSkinnedTab(0); break;
+      case 'browsertab1': this.browserView?.setSkinnedTab(1); break;
+      case 'browserlink': this.browserView?.setSkinnedTab(0); break;
+      case 'browserautostart':
+        this.state.browserAutoStart = !this.state.browserAutoStart;
+        this.persist();
+        break;
       case 'togglelist': this.state.showList = !this.state.showList; this.refit(); this.persist(); break;
       case 'toggleq': this.state.showEq = !this.state.showEq; this.refit(); this.persist(); break;
       case 'togglelyric': this.state.showLyric = !this.state.showLyric; this.refit(); this.persist(); break;
@@ -1658,6 +1760,7 @@ export class PlayerEngine {
         if (hit && hit.panel === 'lyric') { this.state.showLyric = false; this.refit(); this.persist(); }
         else if (hit && hit.panel === 'playlist') { this.state.showList = false; this.refit(); this.persist(); }
         else if (hit && hit.panel === 'eq') { this.state.showEq = false; this.refit(); this.persist(); }
+        else if (hit && hit.panel === 'browser') { this.state.showBrowser = false; this.refit(); this.persist(); }
         else this.setCompact(true);
         break;
       case 'minwin':
@@ -1749,6 +1852,16 @@ export class PlayerEngine {
       ];
     }
 
+    if (panel === 'browser') {
+      return [
+        { label: '刷新音乐窗', run: () => this.runAction('browserrefresh') },
+        { label: '启动时自动显示', checked: !!this.state.browserAutoStart, run: () => { this.state.browserAutoStart = !this.state.browserAutoStart; this.persist(); } },
+        { sep: true },
+        { label: '隐藏音乐窗', run: () => { this.state.showBrowser = false; this.refit(); this.persist(); } },
+        { label: '窗口设置…', go: 'main' },
+      ];
+    }
+
     if (panel === 'lyric') {
       return [
         { label: '桌面歌词', checked: this.state.deskLyric, run: () => this.toggleDeskLyric() },
@@ -1810,6 +1923,7 @@ export class PlayerEngine {
       { label: '均衡器', checked: this.state.showEq, run: () => { this.state.showEq = !this.state.showEq; this.refit(); this.persist(); } },
       { label: '播放列表', checked: this.state.showList, run: () => { this.state.showList = !this.state.showList; this.refit(); this.persist(); } },
       { label: '歌词秀', checked: this.state.showLyric, run: () => { this.state.showLyric = !this.state.showLyric; this.refit(); this.persist(); } },
+      { label: '音乐窗', checked: this.state.showBrowser, run: () => this.toggleBrowser() },
       { label: '迷你模式', checked: this.state.compact, run: () => this.setCompact(!this.state.compact) },
       {
         label: '缩放：' + Math.round(this.state.zoom * 100) + '%',
@@ -2734,7 +2848,8 @@ export class PlayerEngine {
         case 'KeyR': this.state.showLyric = !this.state.showLyric; this.refit(); this.persist(); break;
         case 'KeyN': this.nextTrack(); break;
         case 'KeyP': this.prevTrack(); break;
-        case 'Escape': this.closeMenu(); break;
+        case 'Escape': this.closeMenu(); if (this.state.showBrowser) { this.state.showBrowser = false; this.refit(); this.persist(); } break;
+        case 'KeyB': this.toggleBrowser(); break;
         case 'KeyO':
           if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.openFiles(); }
           break;
@@ -2773,6 +2888,9 @@ export class PlayerEngine {
       showList: this.state.showList,
       showEq: this.state.showEq,
       showLyric: this.state.showLyric,
+      showBrowser: !!this.state.showBrowser,
+      browserTab: this.state.browserTab === 1 ? 1 : 0,
+      browserAutoStart: !!this.state.browserAutoStart,
       compact: this.state.compact,
       visualMode: this.state.visualMode,
       wide: this.state.wide,

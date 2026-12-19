@@ -9,12 +9,13 @@ import { bus } from '../../shell/dom.js';
 import { PlayerEngine } from './engine.js';
 
 const PANEL_KEYS = ['lyric', 'playlist', 'eq'];
+const WINDOW_KEYS = [...PANEL_KEYS, 'browser'];
 const SNAP = 14;
 const TOP_Z = 9000;
 
 let win = null;            // 主窗口
 let engine = null;
-let wins = {};             // key -> Win（'main' | 'lyric' | 'playlist' | 'eq'）
+let wins = {};             // key -> Win（'main' | 'lyric' | 'playlist' | 'eq' | 'browser'）
 let attached = new Set();  // 吸附在主窗口上的子窗口
 let placed = false;
 let closingByUs = new Set();
@@ -49,6 +50,7 @@ function addTray() {
         { separator: true },
         { label: '打开文件(O)...', onClick: () => e.runAction('open') },
         { label: '迷你模式', checked: e.state.compact, onClick: () => e.runAction('compact') },
+        { label: '音乐窗', checked: e.state.showBrowser, onClick: () => e.toggleBrowser() },
         { label: '歌词秀', checked: e.state.showLyric, onClick: () => e.runAction('togglelyric') },
         { label: '桌面歌词', checked: e.state.deskLyric, onClick: () => e.runAction('desklyric') },
         { separator: true },
@@ -148,7 +150,7 @@ function moveWindow(key, x, y) {
 function onWindowDragEnd(key) {
   if (!engine) return;
   if (key === 'main') {
-    for (const k of PANEL_KEYS) {
+    for (const k of WINDOW_KEYS) {
       if (!wins[k]) continue;
       if (wins[k].el.style.display === 'none') continue;
       if (snapSubToMain(k)) attached.add(k);
@@ -158,6 +160,76 @@ function onWindowDragEnd(key) {
     if (snapSubToMain(key)) attached.add(key);
     else attached.delete(key);
   }
+}
+
+// 音乐窗默认贴到主窗口组的右边（优先照清单 BrowserWnd2 相对 PlayerWnd 的偏移），
+// 放不下换左边，再不行就居中；和参考客户端 ToggleMusicWindow 的落点规则一致。
+function defaultBrowserPos() {
+  const m = posOf('main') || { x: 8, y: 8, w: 0, h: 0 };
+  const size = (engine && engine.panelSize('browser')) || { w: 560, h: 440 };
+  const a = area();
+  const zoom = engine ? (engine.state.zoom || 1) : 1;
+  let x = NaN;
+  let y = NaN;
+  const rects = engine && engine.skin && engine.skin.windowRects;
+  if (rects && rects.browser2 && rects.player && rects.player.width > 0) {
+    x = m.x + Math.round((rects.browser2.left - rects.player.left) * zoom);
+    y = m.y + Math.round((rects.browser2.top - rects.player.top) * zoom);
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    const rightX = m.x + m.w;
+    const leftX = m.x - size.w;
+    if (rightX + size.w <= a.w - 4) x = rightX;
+    else if (leftX >= 4) x = leftX;
+    else x = m.x + Math.round((m.w - size.w) / 2);
+    y = m.y;
+  }
+  x = Math.min(Math.max(x, 4), Math.max(4, a.w - size.w - 4));
+  y = Math.min(Math.max(y, 4), Math.max(4, a.h - size.h - 28));
+  return { x, y };
+}
+
+function openBrowserWindow() {
+  const size = engine.panelSize('browser') || { w: 560, h: 440 };
+  const pos = subPos.browser || defaultBrowserPos();
+  const body = document.createElement('div');
+  body.className = 'player-app player-panel-app player-browser-app';
+  body.innerHTML = '<div class="player-stage"><canvas class="player-canvas"></canvas></div><div class="player-browser-view"></div>';
+  const w = runtime.wm.open({
+    id: 'player-browser',
+    appId: 'player-panel',
+    title: '音乐窗',
+    icon: 'ttplayer',
+    x: pos.x,
+    y: pos.y,
+    w: size.w,
+    h: size.h,
+    minW: 240,
+    minH: 160,
+    frameless: true,
+    resizable: false,
+    taskbar: false,
+    body,
+    onResize: () => { if (engine) engine.lastRenderAt = 0; },
+    onActivate: () => { engine?.setActive(true); },
+    onClose: () => {
+      const intentional = closingByUs.has('browser');
+      closingByUs.delete('browser');
+      if (wins.browser === w) {
+        wins.browser = null;
+        attached.delete('browser');
+      }
+      engine?.detachTarget('browser');
+      if (!intentional && !destroying && engine) engine.hidePanelByWindow('browser');
+    },
+  });
+  wins.browser = w;
+  subPos.browser = { x: pos.x, y: pos.y };
+  engine.attachTarget('browser', body.querySelector('.player-canvas'), body.querySelector('.player-stage'));
+  engine.attachBrowserView(body.querySelector('.player-browser-view'));
+  attached.add('browser');
+  applyTop();
+  return w;
 }
 
 function openPanelWindow(key) {
@@ -230,10 +302,20 @@ function syncPanels() {
       }
     }
   }
+  // 音乐窗：单独的皮肤版式窗口，不参与 2×2 自动排布
+  const bsize = engine.panelSize('browser');
+  const wantBrowser = engine.panelShown('browser') && !!bsize && !compact && !mainMin;
+  if (wantBrowser && !wins.browser) openBrowserWindow();
+  else if (!wantBrowser && wins.browser) closePanelWindow('browser');
+  else if (wins.browser && bsize) {
+    const cur = posOf('browser');
+    if (cur && (cur.w !== bsize.w || cur.h !== bsize.h)) wins.browser.setBounds({ w: bsize.w, h: bsize.h });
+    engine.browserView?.syncLayout();
+  }
 }
 
 function setSubsVisible(show) {
-  for (const key of PANEL_KEYS) {
+  for (const key of WINDOW_KEYS) {
     const w = wins[key];
     if (w) w.el.style.display = show ? '' : 'none';
   }
@@ -242,7 +324,7 @@ function setSubsVisible(show) {
 function applyTop() {
   if (!engine || !engine.state.onTop) return;
   let z = TOP_Z;
-  const order = ['main', ...PANEL_KEYS];
+  const order = ['main', ...WINDOW_KEYS];
   for (const k of order) {
     const w = wins[k];
     if (w) w.el.style.zIndex = String(++z);
@@ -303,6 +385,12 @@ function resetWindowLayout() {
   placed = false;
   attached.clear();
   fit(engine.preferredSize());
+  if (wins.browser) {
+    const pos = defaultBrowserPos();
+    setPos('browser', pos.x, pos.y);
+    subPos.browser = pos;
+    attached.add('browser');
+  }
 }
 
 export async function open(args = {}) {
@@ -340,7 +428,7 @@ export async function open(args = {}) {
     onResize: () => engine?.onHostResize(),
     onClose: () => {
       destroying = true;
-      for (const key of PANEL_KEYS) {
+      for (const key of WINDOW_KEYS) {
         const w = wins[key];
         if (!w) continue;
         closingByUs.add(key);
@@ -417,6 +505,7 @@ export async function open(args = {}) {
     engine.applyOnTop();
     addTray();
     trayIcon?.setTitle(engine.getTitle());
+    fit();
     syncPanels();
   } catch (err) {
     console.error('[player] 初始化失败', err);
@@ -425,7 +514,6 @@ export async function open(args = {}) {
     return null;
   }
 
-  fit();
   requestAnimationFrame(() => fit());
   return win;
 }
