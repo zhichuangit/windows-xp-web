@@ -20,7 +20,19 @@ const tree = {
   'drive-c': node({
     id: 'drive-c', name: '本地磁盘 (C:)', icon: 'driveLocal', kind: 'drive',
     total: 8 * 1024 ** 3, free: 2.1 * 1024 ** 3,
-    children: ['program-files', 'windows-dir', 'qy-dir'],
+    children: ['documents-settings', 'program-files', 'windows-dir', 'qy-dir'],
+  }),
+  'documents-settings': node({
+    id: 'documents-settings', name: 'Documents and Settings', icon: 'folder', kind: 'folder',
+    children: ['administrator-dir'],
+  }),
+  'administrator-dir': node({
+    id: 'administrator-dir', name: 'Administrator', icon: 'folder', kind: 'folder',
+    children: ['desktop-dir'],
+  }),
+  // 桌面上用户自己新建的文件夹、文本文档和保存的图片都挂在这里
+  'desktop-dir': node({
+    id: 'desktop-dir', name: '桌面', icon: 'folder', kind: 'folder', children: [],
   }),
   'drive-d': node({
     id: 'drive-d', name: '光盘驱动器 (D:)', icon: 'driveCd', kind: 'drive', children: [],
@@ -218,6 +230,279 @@ for (const item of Object.values(tree)) {
   }
 }
 
+// ------------------------------------------------------------ 用户文件持久化
+// 浏览器刷新后用户新建/改名/剪切复制/保存的文档和画图都要还在；整棵虚拟目录树
+// 都是普通对象，直接序列化进 localStorage。动态曲库节点在 loadMusicLibrary()
+// 时还会按原 id 重新登记，不会丢。
+const STORE_KEY = 'qy-vfs-v1';
+let persistEnabled = false;
+
+function reviveNode(raw) {
+  const item = { ...raw };
+  if (item.modified) item.modified = new Date(item.modified);
+  if (item.deletedAt) item.deletedAt = new Date(item.deletedAt);
+  return item;
+}
+
+function loadPersisted() {
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { return; }
+  if (!raw || !raw.nodes || !raw.parents || !raw.nodes['my-computer'] || !raw.nodes['recycle-bin']) return;
+  byId.clear();
+  for (const [id, item] of Object.entries(raw.nodes)) byId.set(id, reviveNode(item));
+  parentOf.clear();
+  for (const [id, pid] of Object.entries(raw.parents)) if (byId.has(id) && byId.has(pid)) parentOf.set(id, pid);
+}
+
+function persist() {
+  if (!persistEnabled) return true;
+  try {
+    const nodes = {};
+    for (const [id, item] of byId) nodes[id] = item;
+    const parents = {};
+    for (const [id, pid] of parentOf) parents[id] = pid;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, nodes, parents }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+loadPersisted();
+persistEnabled = true;
+
+const PROTECTED = new Set([
+  'my-computer', 'drive-a', 'drive-c', 'drive-d', 'recycle-bin',
+  'program-files', 'windows-dir', 'my-documents', 'my-pictures',
+  'my-music', 'my-videos', 'shared-docs', 'shared-music',
+]);
+
+let userSeq = 0;
+const newId = (tag = 'item') => `u-${tag}-${Date.now().toString(36)}-${++userSeq}`;
+
+function splitExt(name) {
+  const i = name.lastIndexOf('.');
+  return i > 0 && i < name.length - 1 ? [name.slice(0, i), name.slice(i)] : [name, ''];
+}
+
+function uniqueChildName(parentId, desired, ignoreId = null) {
+  const parent = byId.get(parentId);
+  const raw = String(desired || '').trim();
+  const base = raw || '新建文件夹';
+  const [stem, ext] = splitExt(base);
+  const used = new Set((parent?.children || [])
+    .filter((cid) => cid !== ignoreId)
+    .map((cid) => byId.get(cid)?.name?.toLowerCase())
+    .filter(Boolean));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${stem} (${n})${ext}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${stem} (${Date.now()})${ext}`;
+}
+
+function canAttach(parentId) {
+  const parent = byId.get(parentId);
+  return !!parent && ['root', 'drive', 'folder'].includes(parent.kind) && parent.id !== 'recycle-bin';
+}
+
+function isDescendant(id, ancestorId) {
+  // 沿父链往上找：判断 id 是不是 ancestorId 本身或它的子孙
+  let cursor = id;
+  while (cursor) {
+    if (cursor === ancestorId) return true;
+    cursor = parentOf.get(cursor);
+  }
+  return false;
+}
+
+function subtreeIds(id, out = []) {
+  const node = byId.get(id);
+  if (!node) return out;
+  out.push(id);
+  for (const cid of node.children || []) subtreeIds(cid, out);
+  return out;
+}
+
+function purgeNode(id) {
+  const node = byId.get(id);
+  if (!node) return;
+  for (const cid of [...(node.children || [])]) purgeNode(cid);
+  byId.delete(id);
+  parentOf.delete(id);
+}
+
+function validName(name) {
+  const s = String(name || '').trim();
+  if (!s) return '文件名不能为空。';
+  if (/[\\/:*?"<>|]/.test(s)) return '文件名不能包含下列任何字符：\\ / : * ? " < > |';
+  if (s === '.' || s === '..') return '这个名称保留给系统使用。';
+  return null;
+}
+
+export function canModifyNode(id) { return !!byId.get(id) && !PROTECTED.has(id); }
+export function isProtectedNode(id) { return PROTECTED.has(id); }
+
+/** 在 parentId 下新建文件夹；名字重复会自动加 (2)、(3)。 */
+export function createFolder(parentId, name = '新建文件夹') {
+  if (!canAttach(parentId)) return null;
+  const finalName = uniqueChildName(parentId, name || '新建文件夹');
+  const id = newId('folder');
+  const item = node({
+    id, name: finalName, icon: 'folder', kind: 'folder', children: [],
+    modified: new Date(),
+  });
+  byId.set(id, item);
+  byId.get(parentId).children.push(id);
+  parentOf.set(id, parentId);
+  persist();
+  bus.emit('fs:change', { type: 'create', id });
+  return id;
+}
+
+/** 在 parentId 下新建文本文档，自动补 .txt 扩展名。 */
+export function createTextFile(parentId, name = '新建文本文档.txt') {
+  if (!canAttach(parentId)) return null;
+  let wanted = String(name || '新建文本文档.txt').trim() || '新建文本文档.txt';
+  if (!/\.[a-z0-9]+$/i.test(wanted)) wanted += '.txt';
+  const finalName = uniqueChildName(parentId, wanted);
+  const id = newId('txt');
+  const item = node({
+    id, name: finalName, icon: 'txt', kind: 'file', ext: 'txt',
+    content: '', size: 0, modified: new Date(),
+  });
+  byId.set(id, item);
+  byId.get(parentId).children.push(id);
+  parentOf.set(id, parentId);
+  persist();
+  bus.emit('fs:change', { type: 'create', id });
+  return id;
+}
+
+export function renameNode(id, newName) {
+  const item = byId.get(id);
+  if (!item) return { ok: false, message: '找不到这个项目。' };
+  if (!canModifyNode(id)) return { ok: false, message: '这是系统项目，不能重命名。' };
+  const bad = validName(newName);
+  if (bad) return { ok: false, message: bad };
+  const pid = parentOf.get(id);
+  const wanted = String(newName).trim();
+  const [stem, ext] = splitExt(wanted);
+  const finalName = (item.kind === 'file' && item.ext && !ext) ? `${stem}.${item.ext}` : wanted;
+  if (pid && uniqueChildName(pid, finalName, id).toLowerCase() !== finalName.toLowerCase()) {
+    return { ok: false, message: '此位置已经存在同名文件或文件夹，请换一个名称。' };
+  }
+  item.name = finalName;
+  item.modified = new Date();
+  persist();
+  bus.emit('fs:change', { type: 'rename', id });
+  return { ok: true, name: finalName };
+}
+
+export function setNodeContent(id, content) {
+  const item = byId.get(id);
+  if (!item || item.kind !== 'file') return false;
+  item.content = String(content);
+  item.size = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(item.content).length : item.content.length;
+  item.modified = new Date();
+  persist();
+  bus.emit('fs:change', { type: 'update', id });
+  return true;
+}
+
+/** 画图保存到「我的图片」：原图较大时 localStorage 可能放不下，失败时回滚节点。 */
+export function createImageFile(parentId, name, dataUrl) {
+  if (!canAttach(parentId)) return null;
+  let wanted = String(name || '未命名.png').trim() || '未命名.png';
+  if (!/\.[a-z0-9]+$/i.test(wanted)) wanted += '.png';
+  const finalName = uniqueChildName(parentId, wanted);
+  const id = newId('img');
+  const item = node({
+    id, name: finalName, icon: 'pictureViewer', kind: 'file', ext: 'png',
+    src: dataUrl, size: Math.round(String(dataUrl).length * 0.75), modified: new Date(),
+  });
+  byId.set(id, item);
+  byId.get(parentId).children.push(id);
+  parentOf.set(id, parentId);
+  if (!persist()) {
+    byId.delete(id);
+    parentOf.delete(id);
+    byId.get(parentId).children = byId.get(parentId).children.filter((cid) => cid !== id);
+    return null;
+  }
+  bus.emit('fs:change', { type: 'create', id });
+  return id;
+}
+
+export function setNodeImage(id, dataUrl) {
+  const item = byId.get(id);
+  if (!item || item.kind !== 'file') return false;
+  const oldSrc = item.src;
+  item.src = dataUrl;
+  item.size = Math.round(String(dataUrl).length * 0.75);
+  item.modified = new Date();
+  if (!persist()) {
+    item.src = oldSrc;
+    return false;
+  }
+  bus.emit('fs:change', { type: 'update', id });
+  return true;
+}
+
+export function moveNode(id, newParentId) {
+  const item = byId.get(id);
+  if (!item) return { ok: false, message: '找不到要移动的项目。' };
+  if (!canModifyNode(id)) return { ok: false, message: '这是系统项目，不能移动。' };
+  if (!canAttach(newParentId)) return { ok: false, message: '不能移动到该位置。' };
+  const oldParentId = parentOf.get(id);
+  if (oldParentId === newParentId) return { ok: true, id };
+  if (isDescendant(newParentId, id)) return { ok: false, message: '不能把文件夹移动到它自己里面。' };
+  const oldParent = byId.get(oldParentId);
+  if (oldParent) oldParent.children = oldParent.children.filter((cid) => cid !== id);
+  const finalName = uniqueChildName(newParentId, item.name);
+  item.name = finalName;
+  item.modified = new Date();
+  byId.get(newParentId).children.push(id);
+  parentOf.set(id, newParentId);
+  persist();
+  bus.emit('fs:change', { type: 'move', id });
+  return { ok: true, id, name: finalName };
+}
+
+function cloneSubtree(srcId, destParentId, nameOverride = null) {
+  const src = byId.get(srcId);
+  if (!src) return null;
+  const id = newId('copy');
+  const copy = { ...src, id, name: nameOverride || src.name, modified: new Date() };
+  delete copy.originalParent;
+  delete copy.deletedAt;
+  if (src.children) copy.children = [];
+  byId.set(id, copy);
+  parentOf.set(id, destParentId);
+  for (const cid of src.children || []) {
+    const cidCopy = cloneSubtree(cid, id);
+    if (cidCopy) copy.children.push(cidCopy);
+  }
+  return id;
+}
+
+export function copyNode(id, newParentId) {
+  const src = byId.get(id);
+  if (!src) return { ok: false, message: '找不到要复制的项目。' };
+  if (!canAttach(newParentId)) return { ok: false, message: '不能复制到该位置。' };
+  if (isDescendant(newParentId, id)) return { ok: false, message: '不能把文件夹复制到它自己里面。' };
+  const [stem, ext] = splitExt(src.name);
+  const desired = `${stem} - 副本${ext}`;
+  const finalName = uniqueChildName(newParentId, desired);
+  const newIdValue = cloneSubtree(id, newParentId, finalName);
+  if (!newIdValue) return { ok: false, message: '复制失败。' };
+  byId.get(newParentId).children.push(newIdValue);
+  persist();
+  bus.emit('fs:change', { type: 'copy', id: newIdValue });
+  return { ok: true, id: newIdValue, name: finalName };
+}
+
 // 动态节点（曲库、图片等）也登记进来，供 explorer 用 id 打开
 export function registerNode(item, parentId) {
   byId.set(item.id, item);
@@ -299,6 +584,7 @@ export function moveToRecycle(id) {
   item.deletedAt = new Date();
   trash().children.push(id);
   parentOf.set(id, RECYCLE);
+  persist();
   bus.emit('fs:change', { type: 'delete', id });
   return true;
 }
@@ -315,6 +601,7 @@ export function restoreFromRecycle(id) {
   parentOf.set(id, pid);
   delete item.originalParent;
   delete item.deletedAt;
+  persist();
   bus.emit('fs:change', { type: 'restore', id });
   return true;
 }
@@ -323,17 +610,9 @@ export function emptyRecycle() {
   const bin = trash();
   if (!bin) return 0;
   const ids = [...bin.children];
-  for (const id of ids) {
-    const item = byId.get(id);
-    // 文件夹里的东西一起清掉
-    for (const childId of item?.children || []) {
-      byId.delete(childId);
-      parentOf.delete(childId);
-    }
-    byId.delete(id);
-    parentOf.delete(id);
-  }
+  for (const id of ids) purgeNode(id);
   bin.children = [];
+  persist();
   bus.emit('fs:change', { type: 'empty' });
   return ids.length;
 }
@@ -346,16 +625,11 @@ export function deleteFromRecycle(ids) {
   let n = 0;
   for (const id of list) {
     if (!bin.children.includes(id)) continue;
-    const item = byId.get(id);
-    for (const childId of item?.children || []) {
-      byId.delete(childId);
-      parentOf.delete(childId);
-    }
+    purgeNode(id);
     bin.children = bin.children.filter((c) => c !== id);
-    byId.delete(id);
-    parentOf.delete(id);
     n += 1;
   }
+  persist();
   bus.emit('fs:change', { type: 'delete', id: list[0] });
   return n;
 }
