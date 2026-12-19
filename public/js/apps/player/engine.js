@@ -311,18 +311,34 @@ export class PlayerEngine {
     this.opts.setOnTop(!!this.state.onTop);
   }
 
+  // 迷你条右侧的歌词条宽度（照客户端 QYMusic app.cpp::MiniLyricStripWidth）：
+  // 迷你模式下开着「歌词秀」才有；宽度按迷你条高度的 7.9 倍算，夹在 150~210 之间。
+  // 这块是皮肤贴图之外多出来的，窗口必须跟着加宽，皮肤底板只铺在原来的迷你条宽度里。
+  miniLyricStripWidth() {
+    if (!this.state.compact || !this.state.showLyric) return 0;
+    const layout = this.skin && this.skin.layout('mini');
+    if (!layout || !(layout.height > 0)) return 0;
+    const h = Math.max(20, layout.height);
+    return clamp(Math.round(h * 7.9), 150, 210);
+  }
+
   // 主窗口尺寸：只装播放器面板自己（拆分后别的面板各有各的窗口）
   preferredSize() {
     this.computeView();
     let panel = this.state.compact ? this.panels.mini : this.panels.player;
     if (!panel) return null;
-    if (this.state.compact && !this.skin?.layout('mini')) {
-      const ps = this.nativeSize('player');
-      if (ps) panel = { w: ps.w, h: ps.h };
+    let strip = 0;
+    if (this.state.compact) {
+      if (this.skin?.layout('mini')) {
+        strip = this.miniLyricStripWidth();
+      } else {
+        const ps = this.nativeSize('player');
+        if (ps) panel = { w: ps.w, h: ps.h };
+      }
     }
     const zoom = this.state.zoom || 1;
     return {
-      w: Math.max(40, Math.ceil(panel.w * zoom)),
+      w: Math.max(40, Math.ceil((panel.w + strip) * zoom)),
       h: Math.max(16, Math.ceil(panel.h * zoom)),
     };
   }

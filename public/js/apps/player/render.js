@@ -1749,6 +1749,110 @@ export class Renderer {
           cssRgb(skin.colors.lyric.highlight || skin.palette.accent, 1), skin.colors.lyric.face || '', app.clock * 40, 0);
       }
     }
+    // 右侧歌词条：皮肤贴图外多出来的一段（和客户端 QYMusic 迷你条右侧那条一致）
+    this.drawMiniLyricStrip(panel, skin);
+  }
+
+  // 迷你条右侧的歌词条（照客户端 QYMusic app.cpp::DrawMiniLyricStrip）：
+  // 一整块底色，一行字居中；当前行逐字染色，长句折返滚动；没词时显示「歌手 - 歌名」。
+  // 颜色跟皮肤 Lyric.xml 声明走（底板/正文/高亮），没声明就按主题色派生，再做对比度修正。
+  drawMiniLyricStrip(panel, skin) {
+    const app = this.app;
+    const stripW = app.miniLyricStripWidth ? app.miniLyricStripWidth() : 0;
+    if (!(stripW > 0.5)) return;
+    const strip = { x: panel.x + panel.w, y: panel.y, w: stripW, h: panel.h };
+    // 整条歌词条都是空白区：拖动移动迷你条窗口，双击回完整模式
+    this.pushHit({ kind: 'panel', panel: 'mini', x: strip.x, y: strip.y, w: strip.w, h: strip.h });
+    const ctx = this.ctx;
+    const ly = (skin.colors && skin.colors.lyric) || {};
+    let plate; let ink; let hot;
+    if (ly.bg || ly.text || ly.highlight) {
+      plate = ly.bg ? rgbOf(ly.bg) : [49, 71, 91];
+      ink = ly.text ? rgbOf(ly.text) : [139, 186, 198];
+      hot = ly.highlight ? rgbOf(ly.highlight) : [234, 245, 252];
+    } else {
+      const accent = rgbOf(skin.palette.accent || [240, 150, 40]);
+      plate = mixColor(mixColor(accent, [16, 22, 30], 0.45), [0, 0, 0], 0.35);
+      ink = mixColor(accent, [255, 255, 255], 0.45);
+      hot = [255, 255, 255];
+    }
+    // 近黑底配深字之类对不上的组合：按对比度把字翻亮/压暗，色相不动
+    ink = inkOn(ink, plate);
+    hot = inkOn(hot, plate);
+    const lightPlate = lumaOf(plate) > 140;
+
+    ctx.save();
+    ctx.fillStyle = cssRgb(plate);
+    ctx.fillRect(strip.x, strip.y, strip.w, strip.h);
+    // 上下各一道 1px 明暗边，左侧贴迷你条处一道分隔线
+    ctx.fillStyle = lightPlate ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.15)';
+    ctx.fillRect(strip.x, strip.y, strip.w, 1);
+    ctx.fillStyle = lightPlate ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.22)';
+    ctx.fillRect(strip.x, strip.y + strip.h - 1, strip.w, 1);
+    ctx.fillStyle = lightPlate ? 'rgba(0,0,0,0.18)' : 'rgba(168,206,226,0.27)';
+    ctx.fillRect(strip.x, strip.y, 1, strip.h);
+
+    // 字号夹在 10~13px；字框按字格高给，别用字号当高度（汉字会切头切尾）
+    const px = Math.round(clamp(strip.h * 0.5, 10, 13));
+    const face = ly.face || '';
+    ctx.font = `${px}px ${fontStack(face)}`;
+    const box = {
+      x: strip.x + 7,
+      y: strip.y + (strip.h - px * 1.62) / 2,
+      w: Math.max(4, strip.w - 11),
+      h: px * 1.62,
+    };
+    const lines = app.lyricLines || [];
+    let text = '';
+    let karaoke = false;
+    let progress = 0;
+    if (lines.length) {
+      let index = app.lyricIndex;
+      if (index < 0) index = 0;
+      if (index >= lines.length) index = lines.length - 1;
+      text = (lines[index] && lines[index].text) || '';
+      karaoke = app.lyricIndex >= 0;
+      if (karaoke) {
+        const time = app.audio.position + (app.lyricOffset || 0);
+        progress = lyricProgress(lines, app.lyricIndex, time);
+      }
+    } else {
+      // 没词就显示「歌手 - 歌名」，没有曲目再退回程序名
+      text = app.getTitle() || '';
+    }
+    if (!text) text = '千千静听';
+
+    const width = ctx.measureText(text).width;
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    ctx.beginPath();
+    ctx.rect(box.x, strip.y, box.w, strip.h);
+    ctx.clip();
+    ctx.textBaseline = 'middle';
+    if (width > box.w) {
+      // 长句整句左右折返滚动；这时候不做逐字染色，否则滚动和染色叠一起只会更糊
+      const off = marqueeOffset(width, box.w, app.clock || 0, 0.9, 24);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = cssRgb(ink);
+      ctx.fillText(text, box.x + (box.w - width) / 2 - off, cy);
+    } else if (karaoke) {
+      // 未唱部分用正文色，已唱部分按进度从左往右裁出来用高亮色
+      ctx.textAlign = 'center';
+      ctx.fillStyle = cssRgb(ink);
+      ctx.fillText(text, cx, cy);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx - width / 2, strip.y, width * clamp(progress, 0, 1), strip.h);
+      ctx.clip();
+      ctx.fillStyle = cssRgb(hot);
+      ctx.fillText(text, cx, cy);
+      ctx.restore();
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = cssRgb(ink);
+      ctx.fillText(text, cx, cy);
+    }
+    ctx.restore();
   }
 
   // 在迷你条里找一段没有被按钮/推子占用的横向空白（返回 null 表示没有可用位置）
