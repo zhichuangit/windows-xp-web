@@ -1,7 +1,7 @@
 # 千音爱听 Web 版 · 皮肤 XML 读取审计
 
 审计对象：`QYMusic/web-music`（网页版播放器）+ `QYMusic/src`（Windows 客户端与 mac 版，作为参考实现）
-样本：`web-music/server/skins` 下 143 个 `.skn` 全部可解析，其中 7 套带 `.skn.xml` 清单
+样本：`skins/` 下 143 个 `.skn` 全部可解析，其中 7 套带 `.skn.xml` 清单
 方法：写脚本把 143 套皮肤里所有 XML 元素/属性做全量普查，再逐项对照网页版代码实际读了哪些、画了哪些
 
 ---
@@ -40,16 +40,16 @@
 ## 2. Web 版现在的管线
 
 ```
-server/lib/skin.js  ──  .skn → JSON（panels / colors / windowRects / assets）
+public/js/apps/player/skn-parser.js ── .skn → manifest（panels / colors / windowRects / assets）
         ↓
-public/js/apps/player/model.js   ── 取皮肤、算素材 URL、切帧规则
+public/js/apps/player/model.js   ── 算素材 key、切帧规则
         ↓
 public/js/apps/player/engine.js  ── 面板尺寸/摆位/命中/拖动
         ↓
 public/js/apps/player/render.js  ── 逐窗绘制
 ```
 
-解析层（`skin.js:201 parsePanel`）本来已经把**每个元素的全部属性**原样存进 `elements[tag].attrs`，也就是说属性并没有在服务端被丢掉——**绝大多数遗漏发生在"读到了但没人用"和"渲染器只认固定 tag 名"这一层**。
+解析层本来已经把**每个元素的全部属性**原样存进 `elements[tag].attrs`，也就是说属性并没有在解析阶段被丢掉——**绝大多数遗漏发生在"读到了但没人用"和"渲染器只认固定 tag 名"这一层**。
 
 ---
 
@@ -83,7 +83,7 @@ public/js/apps/player/render.js  ── 逐窗绘制
 | 配置 | 声明量 | 说明 |
 | --- | --- | --- |
 | 图标条切帧阈值 | 23 处（`button.bmp 20x5`、`mini_1.bmp` 等 8 种） | 网页版 `w%4==0 && w>=8` 即判 4 帧，客户端要求 `w/4>=6`（`skin.cpp:476`）。20×5 的贴图被切成 5px 竖条 |
-| `icon="*.ico"` | 68 处 | 服务端只解 PNG/BMP，`.ico` 一律 404 → 播放器画内置音符 |
+| `icon="*.ico"` | 68 处 | 旧版解析只解 PNG/BMP，`.ico` 一律 404 → 播放器画内置音符 |
 | `<scrollbar bar_image/thumb_image/buttons_image/align/thumb_resize_center>` | 125 套，其中 **15 套素材名与写死词干不符** | 网页版写死 `scrollbar_bar.bmp`（`render.js:971-973`）。`TTP Classic` 声明的是 `scrollbar_bar1.bmp`+`thumb.bmp`，于是列表滚动条用了另一张图（`scrollbar_bar.bmp` 在这套里是别的用途） |
 | `toolbar hot_image` | 71 | 只用白色叠加代替悬浮/按下态贴图 |
 | `playlist splitter_bar_image` / `splitter_arrow_image` | 7 | 左右分栏分隔条不画 |
@@ -98,7 +98,7 @@ public/js/apps/player/render.js  ── 逐窗绘制
 | `led color` / `led algin`(笔误) | 2 / 4 | 未读 |
 | `stereo/status color2`、`info clolor`(笔误)、`mini icon icon1`、`play/pause position2/image2` | 各 1 | 未读 |
 | `flash_mode / frame_count / frame_interval`（全元素光效） | 1 套皮肤 | 未读（客户端也未读） |
-| 同名 tag 重复声明 | 如 `070209151316z` 有 2 个 `<visual>` | 服务端保留**第一个**（`skin.js:parsePanel`），客户端按覆盖保留**最后一个** |
+| 同名 tag 重复声明 | 如 `070209151316z` 有 2 个 `<visual>` | 旧版解析保留**第一个**，客户端按覆盖保留**最后一个** |
 | 声明了但包里没有的素材 | `open.bmp` 7、`ontop.bmp` 6、`stop.bmp` 5、`mute.bmp` 3 … | 静默跳过，按钮整颗消失；客户端有内置兜底 |
 
 ---
@@ -141,7 +141,7 @@ if (layout.resize && bw > 0 && bh > 0) {
 
 ### 4.3 音乐窗未实现 + 清单显隐未读
 
-`browser_window` 在服务端已经解析进 `windows.browser`（含 6 个按钮的矩形和 `browser` 内容区），但 `engine.js`/`render.js` 从未引用；`windowRects.visible`（`parseManifest` 已经产出）也没有任何消费方，切肤时 `showEq/showPlaylist` 用的还是入口处写死的默认值。
+`browser_window` 已解析进 `windows.browser`（含 6 个按钮的矩形和 `browser` 内容区），但旧版 `engine.js`/`render.js` 从未引用；`windowRects.visible`（`parseManifest` 已经产出）也没有任何消费方，切肤时 `showEq/showPlaylist` 用的还是入口处写死的默认值。
 
 ---
 

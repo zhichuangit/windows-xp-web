@@ -1,6 +1,6 @@
 # 怀旧应用缺口审计（XP 桌面）
 
-审计对象：`web-music/public`（shell 外壳 + apps 程序 + icons 图标包），服务端仅提供皮肤与曲库，不影响本结论。
+审计对象：`web-music/public`（shell 外壳 + apps 程序 + icons 图标包），皮肤与曲库均为静态资源，不影响本结论。
 审计时间：2026-12-18。口径：**只按「入口是否连通 + 程序本体是否存在」判定**，不评审已有程序的还原精度（那部分在 player-audit / desklyric-audit / skin-xml-audit 里）。
 
 ## 一、已经做完的程序（12 个）

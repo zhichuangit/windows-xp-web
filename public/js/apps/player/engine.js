@@ -30,7 +30,7 @@ const EQ_PRESETS = {
 const VISUAL_NAMES = ['频谱柱', '示波线', '梦幻星空'];
 
 // 可播放扩展名一处定义：构建脚本 tools/build-static.js 的 AUDIO_EXT、拖放判断、文件夹过滤都用同一份，
-// 免得出现「服务端列出来了、播放器当作非音频丢掉」这种口径不一致。
+// 免得出现「列表里列出来了、播放器当作非音频丢掉」这种口径不一致。
 const AUDIO_RE = /\.(mp3|flac|wav|ogg|oga|m4a|aac|opus|wma|ape|aiff|aif)$/i;
 
 const ACTION_BY_TAG = {
@@ -204,7 +204,7 @@ export class PlayerEngine {
     this.attachTarget('main', this.canvas, this.stage);
     this.renderer = this.targets.main.renderer;
     this.settings = loadSettings();
-    const savedServerTracks = Array.isArray(this.settings.serverTracks) ? this.settings.serverTracks.slice() : [];
+    const savedSiteTracks = Array.isArray(this.settings.siteTracks) ? this.settings.siteTracks.slice() : [];
     const savedMode = Number(this.settings.playMode);
     Object.assign(this.state, {
       zoom: clamp(Number(this.settings.zoom) || 1, 0.5, 2),
@@ -282,10 +282,10 @@ export class PlayerEngine {
     const restoring = !this.opts.skin && this.settings.skinId === want;
     if (want) await this.setSkin(want, true, restoring);
     // 本地文件刷新后拿不到句柄，但服务器曲库只有 URL，可以原样恢复
-    if (!this.tracks.length && savedServerTracks.length) {
-      this.tracks = savedServerTracks.map((t) => ({ id: this.trackSeq++, file: null, ...t }));
+    if (!this.tracks.length && savedSiteTracks.length) {
+      this.tracks = savedSiteTracks.map((t) => ({ id: this.trackSeq++, file: null, ...t }));
     }
-    await this.loadServerTracks({ quiet: true });
+    await this.loadSiteTracks({ quiet: true });
     if (this.tracks.length) {
       const wantIndex = Number.isInteger(this.settings.currentIndex) && this.settings.currentIndex >= 0
         && this.settings.currentIndex < this.tracks.length ? this.settings.currentIndex : 0;
@@ -1688,7 +1688,7 @@ export class PlayerEngine {
       case 'browserback': this.browserView?.scrollBy(-180); break;
       case 'browserforward': this.browserView?.scrollBy(180); break;
       case 'browserrefresh':
-        this.loadServerTracks({ quiet: true }).then(() => this.browserView?.refresh());
+        this.loadSiteTracks({ quiet: true }).then(() => this.browserView?.refresh());
         this.browserView?.refresh();
         break;
       case 'browsertab0': this.browserView?.setSkinnedTab(0); break;
@@ -1727,7 +1727,7 @@ export class PlayerEngine {
         this.clampMenu();
         break;
       case 'add': this.openFiles(); break;
-      case 'import': this.loadServerTracks(); break;
+      case 'import': this.loadSiteTracks(); break;
       case 'remove': this.removeSelected(); break;
       case 'sort': this.sortTracks(); break;
       case 'list': this.runAction('togglelist', hit); break;
@@ -1831,7 +1831,7 @@ export class PlayerEngine {
     if (panel === 'playlist') {
       return [
         { label: '添加文件…', run: () => this.openFiles() },
-        { label: '载入站点曲库', run: () => this.loadServerTracks() },
+        { label: '载入站点曲库', run: () => this.loadSiteTracks() },
         { sep: true },
         { label: '排序列表', run: () => this.sortTracks(), disabled: !hasTracks },
         { label: '打乱顺序', run: () => this.shuffleTracks(), disabled: !hasTracks },
@@ -1913,7 +1913,7 @@ export class PlayerEngine {
       { sep: true },
       { label: '添加音乐文件…', run: () => this.openFiles() },
       { label: '添加文件夹…', run: () => this.openFolder() },
-      { label: '载入站点曲库', run: () => this.loadServerTracks() },
+      { label: '载入站点曲库', run: () => this.loadSiteTracks() },
       { label: '播放模式：' + (PLAY_MODES[this.state.playMode] || PLAY_MODES[0]).label, run: () => this.cycleMode() },
       { sep: true },
       { label: '皮肤：' + (this.skin ? this.skin.name : '未加载'), go: 'skins' },
@@ -2604,7 +2604,7 @@ export class PlayerEngine {
     return added;
   }
 
-  async loadServerTracks(opts = {}) {
+  async loadSiteTracks(opts = {}) {
     try {
       const res = await fetch('music/index.json', { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
@@ -2943,7 +2943,7 @@ export class PlayerEngine {
       activePreset: this.state.activePreset || null,
       lyricOffset: this.lyricOffset || 0,
       hintShown: !!this.settings.hintShown,
-      serverTracks: this.tracks.filter((t) => t.url && !t.file).map((t) => ({
+      siteTracks: this.tracks.filter((t) => t.url && !t.file).map((t) => ({
         url: t.url, title: t.title, artist: t.artist, album: t.album,
         duration: t.duration, ext: t.ext, size: t.size, lrcUrl: t.lrcUrl || null,
       })),

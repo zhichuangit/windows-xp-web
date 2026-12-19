@@ -1,12 +1,12 @@
 'use strict';
-// 纯静态部署的构建脚本：只做文件复制和文件名扫描，不解析任何皮肤包、不依赖 server/。
+// 纯静态部署的构建脚本：只做文件复制和文件名扫描，不解析任何皮肤包、不依赖任何后端。
 // 名称/作者/尺寸等元数据由浏览器打开皮肤或浏览皮肤菜单时按需从 .skn 里读取。
 //
 //   node tools/build-static.js
 //
-// 源目录可用环境变量覆盖（未设置时按顺序找对应目录）：
-//   QY_SKIN_DIR   skins/ 或 legacy 的 server/skins/
-//   QY_MUSIC_DIR  music/ 或 legacy 的 server/music/
+// 源目录可用环境变量覆盖（未设置时默认读取仓库根目录下的对应目录）：
+//   QY_SKIN_DIR   skins/
+//   QY_MUSIC_DIR  music/
 //   QY_OUT_DIR    默认 public
 const fs = require('fs');
 const path = require('path');
@@ -15,18 +15,14 @@ const ROOT = path.join(__dirname, '..');
 const OUT_DIR = process.env.QY_OUT_DIR || path.join(ROOT, 'public');
 const AUDIO_EXT = new Set(['.mp3', '.flac', '.wav', '.ogg', '.oga', '.m4a', '.aac', '.opus', '.wma', '.ape', '.aiff', '.aif']);
 
-function pickSource(envName, preferred, legacy) {
+function pickSource(envName, folder) {
   const fromEnv = process.env[envName];
   if (fromEnv) return path.resolve(fromEnv);
-  const first = path.join(ROOT, preferred);
-  if (fs.existsSync(first)) return first;
-  const second = path.join(ROOT, legacy);
-  if (fs.existsSync(second)) return second;
-  return first;
+  return path.join(ROOT, folder);
 }
 
-const SKIN_DIR = pickSource('QY_SKIN_DIR', 'skins', path.join('server', 'skins'));
-const MUSIC_DIR = pickSource('QY_MUSIC_DIR', 'music', path.join('server', 'music'));
+const SKIN_DIR = pickSource('QY_SKIN_DIR', 'skins');
+const MUSIC_DIR = pickSource('QY_MUSIC_DIR', 'music');
 
 function cleanDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true });

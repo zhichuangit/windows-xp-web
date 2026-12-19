@@ -1,10 +1,10 @@
 # 「千音爱听」网页播放器实现完整度审计
 
 审计对象：`D:\ZhiChuangProj\digital-human\QYMusic\web-music`
-审计范围：`public/js/apps/player/*`（engine / render / model / audio / lyrics / index）、`server/index.js`、以及与外层 XP 桌面壳的交互（`public/js/shell/*`、`public/css/xp.css`）。
+审计范围：`public/js/apps/player/*`（engine / render / model / audio / lyrics / index）、`旧版后端入口（已移除）`、以及与外层 XP 桌面壳的交互（`public/js/shell/*`、`public/css/xp.css`）。
 
 审计方式：
-1. 通读代码，按「歌词 / 音频 / 播放控制 / 布局与拖动 / 渲染 / 菜单与快捷键 / 列表与文件 / 持久化 / 服务端 / 外壳联动」十个域逐条比对千千静听客户端的实际行为；
+1. 通读代码，按「歌词 / 音频 / 播放控制 / 布局与拖动 / 渲染 / 菜单与快捷键 / 列表与文件 / 持久化 / 旧版后端 / 外壳联动」十个域逐条比对千千静听客户端的实际行为；
 2. 用无头 Chrome 载入 `?debug=1`，读取 `canvas.dataset` 与 `window.__player` 的真实状态做基线；
 3. 修复后用 CDP（`tools/_cdp.js`，走 `--remote-debugging-pipe`）跑完整回归：播放/暂停/跳转/歌词偏移/面板开合/迷你/滚轮/右键菜单/拖动/12 套皮肤抽样/键盘/桌面歌词/MediaSession/持久化/关闭销毁/重开。
 
@@ -68,7 +68,7 @@
 | 38 | `engine.js` `setSkin` | 连续换皮时后发先至，画面与 `skin` 字段不一致 | 皮肤加载无令牌 | 加 `_skinToken` 丢弃过期结果 | 已修复 验证 |
 | 39 | `engine.js` `cycleMode` | 模式图标永远是第一个 | `modeIconTag` 未按当前模式取名 | 按 `PLAY_MODES` 顺序取候选 tag | 已修复 |
 | 40 | `engine.js` `init` | 手改 localStorage 的 `playMode` 越界导致崩溃 | 未校验 | 越界回落 0 | 已修复 |
-| 41 | `engine.js` `init` | 重开播放器每次都弹「从服务器载入 1 首」 | `loadServerTracks` 不读 `quiet` | 支持 `{quiet:true}`，静默加载 | 已修复 验证 |
+| 41 | `engine.js` `init` | 重开播放器每次都弹「从站点曲库载入 1 首」 | `loadSiteTracks` 不读 `quiet` | 支持 `{quiet:true}`，静默加载 | 已修复 验证 |
 | 42 | `engine.js` `prefetchNeighbors` | 切歌瞬间总要等缓冲 | 无预取 | 播放时预取上下各一首的元数据 | 已修复 |
 | 43 | `engine.js` `primeDuration` | 列表时长全靠 `probeDuration`，并发不限把浏览器连接占满 | 无并发上限 | `probeTrack` 并发 ≤ 4，失败记 `probeFailed`，用完清 `src` | 已修复 |
 | 44 | `engine.js` `probeTrack` | 探测用的 `<audio>` 元素泄漏 | 用完不清理 | 复用单例 + 清 src + 超时 | 已修复 |
@@ -155,12 +155,12 @@
 | 105 | `engine.js` `addFiles` | 一次拖 2000 个文件卡死 | 无上限 | 上限 500 首并提示 | 已修复 |
 | 106 | `engine.js` ObjectURL | 移除曲目后 ObjectURL 不回收，内存持续上涨 | 无人 `revokeObjectURL` | 统一 `objectUrls` 集合，移除/清空/销毁时回收 | 已修复 验证 |
 | 107 | `engine.js` `readEntry` | 深层目录拖入只读第一层 | 未递归 | 递归读 `FileSystemDirectoryEntry` | 已修复 |
-| 108 | `engine.js` `removeSelected`/`clearTracks` | 增删改后刷新页面列表复原 | 只改内存 | 落盘 `serverTracks` + 重置 `trackSeq` | 已修复 |
+| 108 | `engine.js` `removeSelected`/`clearTracks` | 增删改后刷新页面列表复原 | 只改内存 | 落盘 `siteTracks` + 重置 `trackSeq` | 已修复 |
 | 109 | `engine.js` `sortTracks` | 排序后当前播放曲目错位（`currentIndex` 不跟随） | 只重排数组 | 按 track id 重映射 `currentIndex` | 已修复 |
 | 110 | `engine.js` `shuffleTracks` | 随机排序后当前曲目变成别的歌 | 同上 | 同上 | 已修复 |
 | 111 | `engine.js` `addUrlTrack` | 重复添加同一 URL 出现多条 | 无去重 | 去重 + probe 时长 | 已修复 |
-| 112 | `engine.js` `loadServerTracks` | 服务端返回坏 URL（非 `/media/`）也照单全收，播放时 404 | 未校验 | 校验 `url` 前缀，非法项丢弃并提示 | 已加固 |
-| 113 | `engine.js` `AUDIO_RE` | 服务端列出 `.wma/.ape` 但前端当非音频丢弃 | 前后端正则口径不一致 | 前端正则补齐 `wma/ape/aiff/oga` | 已修复 |
+| 112 | `engine.js` `loadSiteTracks` | 旧版接口返回坏 URL（非 `/media/`）也照单全收，播放时 404 | 未校验 | 校验 `url` 前缀，非法项丢弃并提示 | 已加固 |
+| 113 | `engine.js` `AUDIO_RE` | 旧版接口列出 `.wma/.ape` 但前端当非音频丢弃 | 前后端正则口径不一致 | 前端正则补齐 `wma/ape/aiff/oga` | 已修复 |
 | 114 | `engine.js` `onWheel` | 列表滚轮滚不动（`scroll` 与皮肤页翻页共用同一个事件） | 面板与皮肤页抢事件 | 只在 player/mini 上折音量，列表用 `listScrollMax()` 行滚动 | 已修复 验证 |
 | 115 | `engine.js` `onWheel` | 触控板/高精度滚轮一格跳半屏 | 忽略 `deltaMode` | 折算 `deltaMode`（行/页 → 像素） | 已修复 |
 
@@ -183,7 +183,7 @@
 
 | # | 位置 | 问题（症状） | 根因 | 修法 | 状态 |
 |---|---|---|---|---|---|
-| 126 | `model.js` `SkinModel.load` | 服务端卡住时播放器初始化无限挂起，窗口一片空白 | fetch 无超时 | 8s `AbortController` + 非 JSON 明确报错 | 已加固 |
+| 126 | `model.js` `SkinModel.load` | 加载卡住时播放器初始化无限挂起，窗口一片空白 | fetch 无超时 | 8s `AbortController` + 非 JSON 明确报错 | 已加固 |
 | 127 | `model.js` `loadImage` | 大皮肤偶发 500 后整场缺图，只能刷新 | 失败结果永久缓存 | 失败重试 1 次，仍失败才记 null | 已修复 |
 | 128 | `model.js` `loadImage` | 0 尺寸图被当成成功，绘制时 `drawImage` 抛错 | 未校验 `naturalWidth` | 零尺寸当失败处理 | 已加固 |
 | 129 | `model.js` `assetUrl` | 每换一套皮肤都打出一堆 404（`playlist_selected.bmp` / `eq_fill.bmp` / `icon.ico`），每个还请求两次 | 没登记的素材也硬拼 URL | 未登记先做状态后缀回退（`_selected`→本体），仍无则不请求 | 已修复 验证 |
@@ -192,20 +192,20 @@
 | 132 | `model.js` `frameCount` | 20×5 的小图标被切成四根 5px 竖条 | 只看宽能否被 4 整除 | 追加「单帧 ≥6px」判据 | 已修复 |
 | 133 | `xp.css` `.desktop-lyric` | 桌面歌词 `z-index:5`，只要开着一个窗口就永远被盖住；译文不显示 | 层级低于窗口层（900），且只写一行 | 提到 985，拆成原文/译文两行，`pointer-events:none` 不挡点击 | 已修复 验证 |
 
-## 十、服务端（server/index.js）10 条
+## 十、旧版后端（已移除）10 条
 
 | # | 位置 | 问题（症状） | 根因 | 修法 | 状态 |
 |---|---|---|---|---|---|
-| 134 | `server/index.js` `/media/*` | `path.join` + `startsWith` 前缀判断可被绕过（同前缀兄弟目录 / `%2e%2e` 编码穿越） | 前缀比较不是路径包含判断 | 统一 `insideDir()`：`path.resolve` 后按 `base + sep` 比较 | 已修复 验证 |
-| 135 | `server/index.js` 静态资源 | 同上，`/../server/index.js` 这类路径 | 同上 | 同上 | 已修复 验证 |
-| 136 | `server/index.js` 请求入口 | `/%zz` 这类畸形转义让 `decodeURIComponent` 抛异常，异常逃出 async 回调 → 请求永久挂起 | 解码在 try 之外 | 解码进 try，失败返回 400 | 已修复 |
-| 137 | `server/index.js` `serveMedia` | `Range: bytes=100-50` 返回 200 整首，播放器解码错乱 | 只校验 `end` 上界 | `end < start` 也返回 416 | 已修复 验证 |
-| 138 | `server/index.js` `serveMedia` | HEAD 请求带响应体，部分代理下连接挂住 | 未区分方法 | HEAD 只写头 | 已修复 验证 |
-| 139 | `server/index.js` `serveStatic` | 静态文件流错误未处理，进程可能因未捕获 error 崩溃 | `createReadStream` 无 error 监听 | 监听并 `res.destroy()` | 已加固 |
-| 140 | `server/index.js` `listMusic` | 每个请求都同步 `statSync` 全目录，曲库一大就卡 | 无缓存 | 按「目录 mtime + 条目数」缓存 | 已修复 |
-| 141 | `server/index.js` `AUDIO_EXT` | 与前端正则不一致（无 `oga/aiff/ape`），出现「列出来但打不开/能打开但列不出」 | 两处各写一份枚举 | 两侧补齐同一组扩展名 | 已修复 |
-| 142 | `server/index.js` `MIME` | `.opus/.webp/.woff2` 等没有 MIME，浏览器按 `octet-stream` 处理 | 表缺项 | 补齐 | 已修复 |
-| 143 | `server/index.js` `listen` | 端口被占时抛一串 EADDRINUSE 堆栈，用户看不懂 | 无 error 处理 | 打印中文提示并退出 | 已加固 |
+| 134 | `旧版后端入口（已移除）` `/media/*` | `path.join` + `startsWith` 前缀判断可被绕过（同前缀兄弟目录 / `%2e%2e` 编码穿越） | 前缀比较不是路径包含判断 | 统一 `insideDir()`：`path.resolve` 后按 `base + sep` 比较 | 已修复 验证 |
+| 135 | 旧版后端静态资源 | 同上，`/../index.js` 这类路径 | 同上 | 同上 | 已修复 验证 |
+| 136 | `旧版后端入口（已移除）` 请求入口 | `/%zz` 这类畸形转义让 `decodeURIComponent` 抛异常，异常逃出 async 回调 → 请求永久挂起 | 解码在 try 之外 | 解码进 try，失败返回 400 | 已修复 |
+| 137 | `旧版后端入口（已移除）` `serveMedia` | `Range: bytes=100-50` 返回 200 整首，播放器解码错乱 | 只校验 `end` 上界 | `end < start` 也返回 416 | 已修复 验证 |
+| 138 | `旧版后端入口（已移除）` `serveMedia` | HEAD 请求带响应体，部分代理下连接挂住 | 未区分方法 | HEAD 只写头 | 已修复 验证 |
+| 139 | `旧版后端入口（已移除）` `serveStatic` | 静态文件流错误未处理，进程可能因未捕获 error 崩溃 | `createReadStream` 无 error 监听 | 监听并 `res.destroy()` | 已加固 |
+| 140 | `旧版后端入口（已移除）` `listMusic` | 每个请求都同步 `statSync` 全目录，曲库一大就卡 | 无缓存 | 按「目录 mtime + 条目数」缓存 | 已修复 |
+| 141 | `旧版后端入口（已移除）` `AUDIO_EXT` | 与前端正则不一致（无 `oga/aiff/ape`），出现「列出来但打不开/能打开但列不出」 | 两处各写一份枚举 | 两侧补齐同一组扩展名 | 已修复 |
+| 142 | `旧版后端入口（已移除）` `MIME` | `.opus/.webp/.woff2` 等没有 MIME，浏览器按 `octet-stream` 处理 | 表缺项 | 补齐 | 已修复 |
+| 143 | `旧版后端入口（已移除）` `listen` | 端口被占时抛一串 EADDRINUSE 堆栈，用户看不懂 | 无 error 处理 | 打印中文提示并退出 | 已加固 |
 
 ## 十一、外壳联动与媒体集成（index.js / engine.js）5 条
 

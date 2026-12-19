@@ -30,7 +30,7 @@ appIconProbe.src = 'icons/xp/48/ttplayer.png';
 
 // 任意 CSS 颜色 → [r,g,b]（皮肤 XML 里 #rrggbb / 命名色 / rgb() 都能吃）
 function rgbOf(color) {
-  // 皮肤清单里的颜色统一是 [a, r, g, b]（Skin.xml 的 color_* 带 alpha，服务端就是这么存的，
+  // 皮肤清单里的颜色统一是 [a, r, g, b]（Skin.xml 的 color_* 带 alpha，解析器就是按这个口径存的，
   // model.js 的 rgba() 也按这个口径读）。以前这里把数组原样返回，于是 alpha 被当成红色：
   // 歌词正文的 #0080C0 画成粉紫、当前行的高亮 #00FF00 画成紫红，和列表、桌面歌词对不上。
   if (Array.isArray(color)) {
@@ -349,7 +349,7 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------ 音乐窗外壳
-  // 皮肤里的 browser_window 布局在服务端没填 layout.width/height，映射时用整窗贴图尺寸做源坐标。
+  // 皮肤里的 browser_window 布局没填 layout.width/height，映射时用整窗贴图尺寸做源坐标。
   browserSrc(layout) {
     const bg = this.app.skin.image(layout.background);
     return {

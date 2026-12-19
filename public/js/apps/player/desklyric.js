@@ -496,7 +496,7 @@ export class DeskLyric {
       ctx.arc(cx, cy, 1.4, 0, Math.PI * 2);
       ctx.fill();
     } else if (btn.tag === 'icon') {
-      // 皮肤里这一格是 TTPlayer.ico，服务端不转 ICO，这里用一枚音符顶上
+      // 皮肤里这一格是 TTPlayer.ico，解析结果为空时用一枚音符顶上
       ctx.beginPath();
       ctx.arc(cx - 1.5, cy + 2.5, 2.2, 0, Math.PI * 2);
       ctx.fill();

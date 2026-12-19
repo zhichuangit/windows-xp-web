@@ -7,7 +7,7 @@ import { el } from '../shell/dom.js';
 
 const IMG = (n) => `img/cf/${n}.png`;
 
-const SERVERS = {
+const REGIONS = {
   telecom: [
     ['广东电信四区', '0.1.5', '良好', true], ['湖南电信一区', '0.1.5', '较差', true], ['广东电信三区', '0.1.5', '良好', true],
     ['湖北电信一区', '0.1.5', '良好', false], ['湖北电信二区', '0.1.5', '良好', false], ['重庆电信一区', '0.1.5', '较差', false],
@@ -98,7 +98,7 @@ const CHAT_CH = ['普通', '战队', '私聊'];
 
 const state = {
   win: null, root: null, stage: 'login', timers: [], raf: 0,
-  tab: 'telecom', server: null, noticeTab: '公告', connecting: false,
+  tab: 'telecom', region: null, noticeTab: '公告', connecting: false,
   equipped: { primary: 'ak47', secondary: 'deagle', melee: 'knife', throw: 'grenade', armor: 'armor', helmet: 'helmet' },
   sel: 'ak47', lobbyTab: '武器',
   expPct: 38,
@@ -208,17 +208,17 @@ function renderLogin() {
   const tabsEl = el('div', { class: 'cf-tabs' });
   const head = el('div', { class: 'cf-srv-head' }, el('span', { text: '大区名称' }), el('span', { text: '版本' }), el('span', { text: '网络状态' }));
   const rows = () => [...list.querySelectorAll('.cf-srv-row')];
-  const paintServers = () => {
+  const paintRegions = () => {
     tabsEl.replaceChildren(...[['telecom', '电信区'], ['unicom', '网通区']].map(([k, n]) => {
       const t = el('div', { class: `cf-tab${state.tab === k ? ' on' : ''}`, text: n });
-      t.addEventListener('click', () => { sfx.click(); state.tab = k; state.server = null; paintServers(); });
+      t.addEventListener('click', () => { sfx.click(); state.tab = k; state.region = null; paintRegions(); });
       return t;
     }));
     list.replaceChildren();
-    SERVERS[state.tab].forEach(([name, ver, st, isNew]) => {
+    REGIONS[state.tab].forEach(([name, ver, st, isNew]) => {
       const down = st === '停机';
       const key = `${state.tab}:${name}`;
-      const row = el('div', { class: `cf-srv-row${down ? ' down' : ''}${state.server === key ? ' on' : ''}`, title: down ? '该大区正在停机维护' : `点击选择 ${name}` },
+      const row = el('div', { class: `cf-srv-row${down ? ' down' : ''}${state.region === key ? ' on' : ''}`, title: down ? '该大区正在停机维护' : `点击选择 ${name}` },
         el('span', { class: 'nm' }, el('span', { text: name }), isNew ? el('i', { class: 'new', text: '【新】' }) : null, down ? el('i', { class: 'down-tag', text: '【停机】' }) : null),
         el('span', { class: 'ver', text: ver }),
         el('span', { class: `st ${st === '良好' ? 'good' : 'bad'}`, text: st }));
@@ -226,12 +226,12 @@ function renderLogin() {
       row.addEventListener('click', () => {
         if (down) { toast(`${name}【停机】正在停机维护，请选择其他大区。`); return; }
         if (state.connecting) return;
-        sfx.click(); state.server = key; rows().forEach((r) => r.classList.toggle('on', r.dataset.key === key));
+        sfx.click(); state.region = key; rows().forEach((r) => r.classList.toggle('on', r.dataset.key === key));
       });
       list.append(row);
     });
   };
-  paintServers();
+  paintRegions();
 
   // 开始 + 连接进度
   const connFill = el('i'); const connTxt = el('span', { text: '' });
@@ -239,13 +239,13 @@ function renderLogin() {
   connEl.style.display = 'none';
   const start = btn('开 始', 'green big', () => {
     if (state.connecting) return;
-    if (!state.server) { toast('请先在右侧选择一个大区（↑↓ 选择，Enter 确认）。'); return; }
-    const [tab, name] = state.server.split(':');
-    const info = SERVERS[tab].find((s) => s[0] === name);
+    if (!state.region) { toast('请先在右侧选择一个大区（↑↓ 选择，Enter 确认）。'); return; }
+    const [tab, name] = state.region.split(':');
+    const info = REGIONS[tab].find((s) => s[0] === name);
     if (info && info[2] === '停机') { toast(`${name}【停机】正在停机维护，请选择其他大区。`); return; }
     state.connecting = true;
     start.textContent = '连接中…'; start.disabled = true;
-    const row = rows().find((r) => r.dataset.key === state.server); row?.classList.add('connecting');
+    const row = rows().find((r) => r.dataset.key === state.region); row?.classList.add('connecting');
     connEl.style.display = 'flex'; connTxt.textContent = `正在连接 ${name} … 0%`; connFill.style.width = '0%';
     let p = 0;
     const tick = () => {
@@ -271,10 +271,10 @@ function renderLogin() {
     if (state.stage !== 'login' || state.connecting || runtime.wm.active !== state.win) return;
     const list2 = rows().filter((r) => !r.classList.contains('down'));
     if (!list2.length) return;
-    const cur = list2.findIndex((r) => r.dataset.key === state.server);
+    const cur = list2.findIndex((r) => r.dataset.key === state.region);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); const d = e.key === 'ArrowDown' ? 1 : -1; const ni = cur < 0 ? (d > 0 ? 0 : list2.length - 1) : (cur + d + list2.length) % list2.length;
-      state.server = list2[ni].dataset.key; sfx.click(); rows().forEach((r) => { r.classList.toggle('on', r.dataset.key === state.server); }); list2[ni].scrollIntoView({ block: 'nearest' });
+      state.region = list2[ni].dataset.key; sfx.click(); rows().forEach((r) => { r.classList.toggle('on', r.dataset.key === state.region); }); list2[ni].scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') { e.preventDefault(); start.click(); }
   };
 }
@@ -295,7 +295,7 @@ function renderLobby() {
     btn('积分商城', 'nv nv-blue', () => toast('积分商城：你的积分 0，暂时换不了东西。')),
     btn('开始游戏', 'nv nv-red', () => { state.ready = false; state._counting = false; renderRoom(); }),
     el('div', { class: 'sp' }),
-    el('div', { class: 'player' }, el('span', { class: 'medal gold', text: '▲' }), el('span', { class: 'pname', text: '追风少年' }), el('span', { class: 'pmeta', text: '下士 · 0.2.0 · ' + (state.server ? state.server.split(':')[1] : '广东电信四区') }), el('span', { class: 'pcoin', html: 'GP <b>35000</b>　CF点 <b>15000</b>' })),
+    el('div', { class: 'player' }, el('span', { class: 'medal gold', text: '▲' }), el('span', { class: 'pname', text: '追风少年' }), el('span', { class: 'pmeta', text: '下士 · 0.2.0 · ' + (state.region ? state.region.split(':')[1] : '广东电信四区') }), el('span', { class: 'pcoin', html: 'GP <b>35000</b>　CF点 <b>15000</b>' })),
     btn('⚙', 'gear-btn', () => openSettings(), '设置'));
 
   // ---------------- 左列
@@ -925,9 +925,9 @@ export function open() {
     w: 806, h: 629, resizable: false, maximizable: false, minimizable: true,
     x: Math.max(8, Math.round((area.w - 806) / 2)), y: Math.max(4, Math.round((area.h - 629) / 2 - 18)),
     body: host,
-    onClose: () => { clearTimers(); state.win = null; state.root = null; state.stage = 'login'; state.server = null; state._counting = false; window.removeEventListener('keydown', onGlobalKey); },
+    onClose: () => { clearTimers(); state.win = null; state.root = null; state.stage = 'login'; state.region = null; state._counting = false; window.removeEventListener('keydown', onGlobalKey); },
   });
-  state.win = win; state.root = root; state.tab = 'telecom'; state.server = null; state.bag = 0; state.lobbyTab = '武器'; state.noticeTab = '公告'; state.sel = 'ak47';
+  state.win = win; state.root = root; state.tab = 'telecom'; state.region = null; state.bag = 0; state.lobbyTab = '武器'; state.noticeTab = '公告'; state.sel = 'ak47';
   state.equipped = { primary: 'ak47', secondary: 'deagle', melee: 'knife', throw: 'grenade', armor: 'armor', helmet: 'helmet' };
   window.__cf = state; // 调试 / 冒烟用
   window.addEventListener('keydown', onGlobalKey);

@@ -3,9 +3,8 @@ node_modules/
 .DS_Store
 
 # 皮肤源目录：.skn 皮肤包体积大且第三方版权，不入库。
-# 默认放到仓库根的 skins/；旧布局的 server/skins/ 仍兼容。也可用 QY_SKIN_DIR 指向别处。
+# 默认放到仓库根的 skins/，也可用 QY_SKIN_DIR 指向别处。
 skins/
-server/skins/
 
 # 纯静态构建产物：由 npm run prepare:static 复制生成，不入库
 public/skins/
@@ -20,9 +19,7 @@ docs/refs/cf/
 docs/refs/dnf/
 docs/refs/_crops/
 
-# 本地曲库源素材：默认放仓库根的 music/（旧布局 server/music/ 仍兼容），构建时复制进 public/music/。
-# 测试音之前入库的位置仍保留忽略规则。
-music/
-server/music/*
-!server/music/千音爱听 - 测试音.lrc
-!server/music/千音爱听 - 测试音.wav
+# 本地曲库源素材：默认放仓库根的 music/，构建时复制进 public/music/。
+music/*
+!music/千音爱听 - 测试音.lrc
+!music/千音爱听 - 测试音.wav

@@ -1,6 +1,6 @@
 // 纯前端的 .skn 皮肤解析：zip 解压、GBK/UTF-8 XML、BMP/ICO/PNG 解码、抠色与清单生成。
-// 只依赖浏览器标准能力（fetch / DecompressionStream / createImageBitmap），不再需要 Node 服务端。
-// 解析规则逐条对应 server/lib/skin.js，保证 143 套皮肤和原来服务端下发的清单一致。
+// 只依赖浏览器标准能力（fetch / DecompressionStream / createImageBitmap），纯前端运行。
+// 解析规则与旧版解析结果对齐，保证 143 套皮肤清单一致。
 
 const EOCD_SIG = 0x06054b50;
 const CEN_SIG = 0x02014b50;
@@ -374,7 +374,7 @@ function decodeBMP(buf) {
           g = toByte(v, gMask || 0x03e0);
           b = toByte(v, bMask || 0x001f);
         } else {
-          // 16 位 BI_RGB：服务端写入 Buffer 时是截断取整，这里保持同样的口径。
+          // 16 位 BI_RGB：按客户端同样口径截断取整。
           r = Math.floor(((v >> 10) & 0x1f) * 255 / 31);
           g = Math.floor(((v >> 5) & 0x1f) * 255 / 31);
           b = Math.floor((v & 0x1f) * 255 / 31);
@@ -522,7 +522,7 @@ function decodeDIB(buf, offset, width, height, bitCount) {
   const andOffset = xorOffset + xorSize;
   const andStride = Math.floor((width + 31) / 32) * 4;
 
-  // 32 位图标有些工具导出的 alpha 全是 0，这时退回 AND 掩码，规则与 server/lib/ico.js 一致。
+  // 32 位图标有些工具导出的 alpha 全是 0，这时退回 AND 掩码。
   let anyAlpha = false;
   if (bitCount === 32) {
     for (let i = xorOffset + 3; i < Math.min(buf.length, xorOffset + xorSize); i += 4) {
@@ -890,7 +890,7 @@ class SkinPackage {
       if (!info) return;
       const key = name.replace(/\\/g, '/').toLowerCase();
       if (assets[key]) return;
-      // 纯前端模式下资产由 SkinModel 的 loader 按 key 取位图，不再拼服务端 URL。
+      // 资产由 SkinModel 的 loader 按 key 取位图，不拼任何 URL。
       assets[key] = key;
     };
     for (const layout of Object.values(panels)) {

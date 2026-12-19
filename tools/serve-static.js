@@ -52,7 +52,7 @@ function send404(res) {
   res.end(body);
 }
 
-const server = http.createServer((req, res) => {
+const preview = http.createServer((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD' });
     return res.end();
@@ -102,7 +102,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.on('error', (err) => {
+preview.on('error', (err) => {
   if (err && err.code === 'EADDRINUSE') {
     console.error(`端口 ${PORT} 已被占用，可用 PORT=5181 换一个端口`);
     process.exit(1);
@@ -111,7 +111,7 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
-server.listen(PORT, HOST, () => {
+preview.listen(PORT, HOST, () => {
   console.log(`windows-xp-web 静态站点：http://localhost:${PORT}`);
   console.log(`  静态目录：${PUBLIC_DIR}`);
 });

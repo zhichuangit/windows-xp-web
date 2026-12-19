@@ -457,7 +457,7 @@ export class BrowserView {
       case 'tab1': this.setSkinnedTab(1); break;
       case 'add': eng.openFiles(); break;
       case 'scan':
-        eng.loadServerTracks({ quiet: true }).then(() => {
+        eng.loadSiteTracks({ quiet: true }).then(() => {
           this.sig = '';
           this.tick(true);
         });

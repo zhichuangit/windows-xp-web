@@ -1,7 +1,7 @@
 # 桌面歌词（desklrc_bar）专项审计与修复记录
 
 本轮目标：把「桌面歌词」从一个只写文本的 `div` 做成**完整可用、并且外观由皮肤 `Skin.xml` 驱动**的浮层。
-所有结论都来自 `node tools/_cdp.js` 真实无头浏览器回归（ERRORS 0 / FAILED 0），皮肤数据来自 `server/skins/*.skn` 实测。
+所有结论都来自 `node tools/_cdp.js` 真实无头浏览器回归（ERRORS 0 / FAILED 0），皮肤数据来自 `skins/*.skn` 实测。
 
 ## 0. 结论先看
 
@@ -9,11 +9,11 @@
 - 桌面歌词现在具备：可视化工具条、可拖动、可锁定、字号/行数/卡拉OK/置顶、上/下一首、播放暂停、列表、设置、关闭、右键菜单、位置与设置持久化、换皮实时跟随、关闭窗口自动回收。
 - 顺带修掉了迷你模式歌词条「挂在窗口右边」的老实现（它会撑大窗口并盖住相邻窗口），改成画进 `mini_window` 的信息槽。
 
-## 1. 服务端解析（编号 1–10，均已修）
+## 1. 旧版解析（编号 1–10，均已修）
 
 | # | 问题 | 修复 |
 |---|---|---|
-| 1 | `server/lib/skin.js` 的 `PANEL_SECTIONS` 只有 player/playlist/lyric/eq/mini/browser，**`<desklrc_bar>` 整节从未被解析**（143/143 套受影响） | 增加 `desklrc: 'desklrc_bar'` |
+| 1 | 旧版解析模块（已移除）的 `PANEL_SECTIONS` 只有 player/playlist/lyric/eq/mini/browser，**`<desklrc_bar>` 整节从未被解析**（143/143 套受影响） | 增加 `desklrc: 'desklrc_bar'` |
 | 2 | 桌面歌词条的 `desklrc_bar.bmp` 与 13 个按钮贴图没进 `assets` 映射，前端按名取图必然 404 | `buildAssetMap` 遍历 panels 时自动登记（随第 1 条生效） |
 | 3 | `<icon icon="TTPlayer.ico"/>` 只有 `icon` 属性，而 `buildAssetMap` 只认 `image` 与 `*_image` | 补 `add(child.attrs.icon)` |
 | 4 | 逐面板 `transparent_color` 的抠色登记（`registerKey`）只覆盖已解析面板，桌面歌词条的洋红/纯蓝底不会被抠掉 | 同上，随第 1 条生效 |
@@ -78,7 +78,7 @@
 | 56 | 拖动时每帧 `localStorage.setItem` 卡主线程 | 走 `persistSoon()`（300ms 合并） |
 | 57 | 窗口 resize 后浮层可能越界 | `resize` 监听重新 `applyBox()` |
 | 58 | 皮肤里 `icon` 控件的坐标是「屏幕外」（Remembrance -500、Spastel TT -1024）表示不显示，照画会得到看不见但能点到的热区 | 右/下边界 ≤0 的控件直接跳过 |
-| 59 | `icon` 的图是 `TTPlayer.ico`，服务端只按 BMP/PNG/ICO 解码但不保证小尺寸可读 | 取不到图时画一枚音符矢量兜底 |
+| 59 | `icon` 的图是 `TTPlayer.ico`，旧版解析只按 BMP/PNG/ICO 解码但不保证小尺寸可读 | 取不到图时画一枚音符矢量兜底 |
 | 60 | 没有信息槽位、也没有 bar 的皮肤，歌词无处可放 | 兜底工具条 + 画布顶部文字区，宽度按最长行自适应（220px–视口-40） |
 | 61 | 旧实现换行时不清缓存，暂停状态下桌面歌词停在上一句 | 保留 `_deskLyricText = null` 失效点（换歌/换皮/偏移变化） |
 | 62 | 曾经每帧写 `textContent` 触发样式计算 | 现在只重绘画布，DOM 每帧零写入 |

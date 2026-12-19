@@ -39,7 +39,7 @@
 | # | 现象 | 修复 |
 | --- | --- | --- |
 | A22 | 皮肤菜单重名（梦.破晓 / Short Eye / TTP Classic / HiFi 3.1 / 炫紫神话…） | `skinRows()` 先统计同名，重名加「（作者）」，仍重复再补「（文件名）」，143 行全部唯一 |
-| A23 | `DELETE /api/health`、`POST /api/health` 返回 200 | `server/index.js` 顶部方法白名单（`GET/HEAD/POST` 之外 405 + `Allow` 头），三个 `/api/*` 的 POST 单独 405 |
+| A23 | `DELETE /api/health`、`POST /api/health` 返回 200 | 旧版接口顶部方法白名单（`GET/HEAD/POST` 之外 405 + `Allow` 头），三个 `/api/*` 的 POST 单独 405（已随纯静态迁移移除） |
 | A24 | 播放器窗口能拖到只剩 60px 露在屏幕右边缘，标题栏抓不回来 | `index.js moveWindow` 的横向夹取从 `area.w - 60` 改为"至少留 `min(w,200)`px" |
 
 ---
