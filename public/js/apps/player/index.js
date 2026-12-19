@@ -1,7 +1,7 @@
 // 「千音爱听」在 XP 桌面里的容器：一个无边框主窗口 + 若干独立的子窗口。
 // 和千千静听客户端一样，主窗口 / 播放列表 / 歌词秀 / 均衡器 各是一扇真正的窗口：
 //   · 拖哪个窗口就只动哪个窗口；
-//   · 子窗口拖到贴着主窗口（四边或对角，误差 14px 内）就吸回去成一组，之后拖主窗口会带着这一组走；
+//   · 子窗口拖到主窗口或其他可见窗口附近（四边贴合、对齐线，误差 38px 内）就实时吸住；
 //   · 从一组里把子窗口拖开超过吸附范围，它就拆出去独立，再拖主窗口不会带走它；
 //   · 迷你条模式下主窗口缩成细条，子窗口全部收起。
 import { runtime } from '../../shell/runtime.js';
@@ -10,7 +10,9 @@ import { PlayerEngine } from './engine.js';
 
 const PANEL_KEYS = ['lyric', 'playlist', 'eq'];
 const WINDOW_KEYS = [...PANEL_KEYS, 'browser'];
-const SNAP = 14;
+// 磁吸阈值（屏幕像素）：原版 14px 太挑位置，稍微差一点就吸不上；放到 38px 并同时支持
+// 四边贴合、左右/上下对齐和中心对齐，拖动过程中就能看到吸附，不用等松手才发现没吸住。
+const SNAP = 38;
 const TOP_Z = 9000;
 
 let win = null;            // 主窗口
@@ -122,39 +124,71 @@ function defaultSubPos(key) {
   return { x: m.x + Math.round(off.x * zoom), y: m.y + Math.round(off.y * zoom) };
 }
 
-// 子窗口贴着主窗口就吸住，返回 true 表示已吸附（位置也对齐到贴边）
+// 把正在拖的矩形 (x,y,w,h) 与一组参照窗口做磁吸：另一轴离得够近才参与，避免隔老远乱吸。
+// 每个方向同时尝试“贴边（左贴右/右贴左/上贴下/下贴上）、同边对齐、中心对齐”，取最近且不超过 SNAP 的。
+function snapToRects(x, y, w, h, rects) {
+  let bestX = null;
+  let bestY = null;
+  for (const r of rects) {
+    if (!r || !(r.w > 0) || !(r.h > 0)) continue;
+    const nearY = y < r.y + r.h + SNAP && y + h > r.y - SNAP;
+    if (nearY) {
+      const xs = [
+        r.x + r.w,                 // 子窗左边贴参照右边
+        r.x - w,                   // 子窗右边贴参照左边
+        r.x,                       // 左对齐
+        r.x + r.w - w,             // 右对齐
+        r.x + (r.w - w) / 2,       // 水平居中
+      ];
+      for (const cand of xs) {
+        const diff = Math.abs(x - cand);
+        if (diff <= SNAP && (!bestX || diff < bestX.diff)) bestX = { diff, value: cand };
+      }
+    }
+    const nearX = x < r.x + r.w + SNAP && x + w > r.x - SNAP;
+    if (nearX) {
+      const ys = [
+        r.y + r.h,                 // 子窗上边贴参照下边
+        r.y - h,                   // 子窗下边贴参照上边
+        r.y,                       // 顶对齐
+        r.y + r.h - h,             // 底对齐
+        r.y + (r.h - h) / 2,       // 垂直居中
+      ];
+      for (const cand of ys) {
+        const diff = Math.abs(y - cand);
+        if (diff <= SNAP && (!bestY || diff < bestY.diff)) bestY = { diff, value: cand };
+      }
+    }
+  }
+  return {
+    x: bestX ? bestX.value : x,
+    y: bestY ? bestY.value : y,
+    hit: !!(bestX || bestY),
+  };
+}
+
+function visibleOtherRects(key) {
+  const rects = [];
+  for (const k of ['main', ...WINDOW_KEYS]) {
+    if (k === key) continue;
+    const winEl = wins[k];
+    if (!winEl || winEl.el.style.display === 'none') continue;
+    const p = posOf(k);
+    if (p) rects.push(p);
+  }
+  return rects;
+}
+
+// 子窗口松手时仍贴着主窗口就吸住，返回 true 表示已吸附（位置也对齐到贴边/对齐线）
 function snapSubToMain(key) {
   const m = posOf('main');
   const s = posOf(key);
   if (!m || !s) return false;
-  let x = s.x;
-  let y = s.y;
-  let hit = false;
-  const vOverlap = s.y < m.y + m.h && s.y + s.h > m.y;
-  const hOverlap = s.x < m.x + m.w && s.x + s.w > m.x;
-  if (vOverlap) {
-    if (Math.abs(s.x - (m.x + m.w)) <= SNAP) { x = m.x + m.w; hit = true; }
-    else if (Math.abs(s.x + s.w - m.x) <= SNAP) { x = m.x - s.w; hit = true; }
-  }
-  if (hOverlap) {
-    if (Math.abs(s.y - (m.y + m.h)) <= SNAP) { y = m.y + m.h; hit = true; }
-    else if (Math.abs(s.y + s.h - m.y) <= SNAP) { y = m.y - s.h; hit = true; }
-  }
-  if (!hit) {
-    // 对角贴着（2×2 排布里的右下 / 左下 / 右上 / 左上）
-    const corners = [
-      [m.x + m.w, m.y + m.h], [m.x - s.w, m.y + m.h],
-      [m.x + m.w, m.y - s.h], [m.x - s.w, m.y - s.h],
-    ];
-    for (const [cx, cy] of corners) {
-      if (Math.abs(s.x - cx) <= SNAP && Math.abs(s.y - cy) <= SNAP) { x = cx; y = cy; hit = true; break; }
-    }
-  }
-  if (hit) {
-    setPos(key, x, y);
-    subPos[key] = { x, y };
-  }
-  return hit;
+  const snapped = snapToRects(s.x, s.y, s.w, s.h, [m]);
+  if (!snapped.hit) return false;
+  setPos(key, snapped.x, snapped.y);
+  subPos[key] = { x: snapped.x, y: snapped.y };
+  return true;
 }
 
 function moveWindow(key, x, y) {
@@ -180,10 +214,11 @@ function moveWindow(key, x, y) {
       subPos[k] = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
     }
   } else {
-    // 拖子窗口就是在拆它：先从吸附组里摘掉，松手时离主窗口近再吸回去
+    // 拖子窗口就是在拆它：先从吸附组里摘掉；拖动过程中实时磁吸到主窗和其它可见子窗。
     attached.delete(key);
-    setPos(key, nx, ny);
-    subPos[key] = { x: Math.round(nx), y: Math.round(ny) };
+    const snapped = snapToRects(nx, ny, ww, hh, visibleOtherRects(key));
+    setPos(key, snapped.x, snapped.y);
+    subPos[key] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
   }
   scheduleLayoutSave();
 }

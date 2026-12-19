@@ -1211,6 +1211,10 @@ export class Renderer {
     const listEl = skin.el(layout, 'playlist');
     if (!listEl || !listEl.rect) return;
     const body = skin.mapRect(layout, listEl.rect, panel);
+    // 左侧歌单栏（照原版播放列表窗）：窄窄一列，默认列表与各在线音乐仓歌单并列。
+    const sidebarW = Math.min(104, Math.max(76, Math.round(body.w * 0.32)));
+    const sideRect = { x: body.x, y: body.y, w: sidebarW, h: body.h };
+    const listRect = { x: body.x + sidebarW + 1, y: body.y, w: Math.max(20, body.w - sidebarW - 1), h: body.h };
 
     const colors = skin.colors.list;
     const ctx = this.ctx;
@@ -1255,19 +1259,64 @@ export class Renderer {
     const selectText = colors.selText ? rgba(colors.selText) : highlight;
     const accent = rgba(skin.palette.accent);
 
-    // 播放列表窗只展示默认播放列表（本地 tracks），不随音乐窗的在线播放队列切换。
-    const tracks = app.tracks || [];
-    const scrollGeo = this.playlistScrollbar(skin, layout, panel, body, tracks.length, rowH, gridCount);
+    // —— 左侧歌单栏 ——
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(sideRect.x, sideRect.y, sideRect.w, sideRect.h);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(sideRect.x + sideRect.w, sideRect.y, 1, sideRect.h);
+    ctx.restore();
+    {
+      const order = (Array.isArray(app.playlistOrder) && app.playlistOrder.length) ? app.playlistOrder : ['default'];
+      const sideRowH = Math.max(24, Math.min(rowH, 28));
+      const sidePx = Math.max(11, px - 1);
+      let sy = sideRect.y;
+      for (const pid of order) {
+        const pv = app.playlistViews && app.playlistViews[pid];
+        if (!pv) continue;
+        if (sy + sideRowH > sideRect.y + sideRect.h + 1) break;
+        const active = app.playlistViewId === pid;
+        const hovered = app.pointer.hoverTag === 'plist:' + pid;
+        const item = { x: sideRect.x + 2, y: sy + 1, w: sideRect.w - 5, h: sideRowH - 2 };
+        if (active) {
+          this.roundRect(item.x, item.y, item.w, item.h, 2);
+          ctx.fillStyle = rgba(skin.palette.accent, 92 / 255);
+          ctx.fill();
+        } else if (hovered) {
+          this.roundRect(item.x, item.y, item.w, item.h, 2);
+          ctx.fillStyle = 'rgba(255,255,255,0.10)';
+          ctx.fill();
+        }
+        ctx.save();
+        ctx.font = `${sidePx}px ${fontStack(face)}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.beginPath();
+        ctx.rect(item.x + 3, item.y, item.w - 6, item.h);
+        ctx.clip();
+        ctx.fillStyle = active ? highlight : textColor;
+        const label = pv.name;
+        ctx.fillText(this.clipText(label, item.w - 8), item.x + 5, item.y + item.h / 2);
+        ctx.restore();
+        this.pushHit({ kind: 'plist', id: pid, x: item.x, y: item.y, w: item.w, h: Math.max(20, item.h + 2) });
+        sy += sideRowH;
+      }
+    }
+
+    // 播放列表窗展示当前选中的歌单（默认本地列表 / 各在线仓库歌单）。
+    const tracks = app.playlistViewTracks || app.tracks || [];
+    const scrollGeo = this.playlistScrollbar(skin, layout, panel, listRect, tracks.length, rowH, gridCount);
     const rowsVisible = gridCount;
     app.listRows = rowsVisible;
     app.listScrollMax = Math.max(0, tracks.length - rowsVisible);
     // 行下标必须是整数：脏数据（旧版滚轮存下 7.5、设置里带小数）会让 tracks[7.5] 变 undefined，
     // 整块列表从这一行起直接不画。
     app.state.scroll = clamp(Math.floor(Number(app.state.scroll) || 0), 0, app.listScrollMax);
+    if (app.viewScrolls) app.viewScrolls[app.playlistViewId] = app.state.scroll;
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(body.x, body.y, body.w, body.h);
+    ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
     ctx.clip();
 
     // 空列表提示：皮肤用 <static_tip color/font_size/align/bkgnd> 声明了一段提示语的位置，
@@ -1301,8 +1350,8 @@ export class Renderer {
       // 客户端的行矩形就是整格高（ListRowRect 的 -1 只用在别处），
       // 右边界按 tracksBody.Width - 8 - 滚动条宽，好让滚动条箭头不被行盖住。
       const h = rowHeightAt(row);
-      const rowRect = { x: body.x + 2, y, w: Math.max(20, body.w - 8 - scrollGeo.width), h };
-      const isCurrent = app.playSource === 'local' && index === app.state.currentIndex;
+      const rowRect = { x: listRect.x + 2, y, w: Math.max(20, listRect.w - 8 - scrollGeo.width), h };
+      const isCurrent = app.isViewTrackPlaying(index);
       const isSelected = app.selection.has(index);
       const isHover = app.pointer.hoverRow === index;
       // 没有选中行素材（143 套里 30 套声明了图名但包里没图）时不能借别的图，
