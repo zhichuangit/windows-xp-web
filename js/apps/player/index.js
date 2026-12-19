@@ -191,21 +191,46 @@ function snapSubToMain(key) {
   return true;
 }
 
-// 拖动主窗前按当前几何位置重新确认哪些子窗贴着主窗：
-// 不能只信内存里的 attached——旧版布局存档里 attached 可能为空或缺失，
-// 刷新后子窗明明贴着主窗却没登记，主窗一拖它们就原地不动、直接分家。
+// 两个窗口是否紧邻（贴边或轻微重叠）；4px 容差吸收取整误差。
+function windowsLinked(a, b) {
+  if (!a || !b) return false;
+  const tol = 4;
+  const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return (gapX <= tol && gapY <= 0) || (gapY <= tol && gapX <= 0);
+}
+
+// 拖主窗前按实际窗口位置重算与主窗连成一片的所有子窗（含隔着别的子窗间接相连的，
+// 比如歌词秀挨着主窗、音乐窗挨着歌词秀）。不能只信内存里的 attached——旧版布局存档
+// 里它可能为空或不全，也不能只看“直接贴着主窗”的一圈，否则间接相连的窗会掉队。
 function refreshAttachedToMain() {
-  const m = posOf('main');
-  if (!m) return;
-  for (const k of WINDOW_KEYS) {
+  const visible = ['main', ...WINDOW_KEYS].filter((k) => {
     const w = wins[k];
-    if (!w) continue;
-    if (w.el.style.display === 'none') continue;
-    const s = posOf(k);
-    if (!s) continue;
-    if (snapToRects(s.x, s.y, s.w, s.h, [m]).hit) attached.add(k);
-    else attached.delete(k);
+    return w && w.el.style.display !== 'none' && posOf(k);
+  });
+  if (!visible.includes('main')) return;
+  const rects = new Map(visible.map((k) => [k, posOf(k)]));
+  // 旧附着关系也保留（皮肤默认摆位可能留几像素缝，或隔着别的子窗）；
+  // 再补上几何上紧贴/在磁吸范围内的窗，覆盖旧存档 attached 丢失的情况。
+  const prior = new Set(attached);
+  const seen = new Set(['main']);
+  const queue = ['main'];
+  while (queue.length) {
+    const cur = queue.shift();
+    const a = rects.get(cur);
+    for (const k of visible) {
+      if (seen.has(k)) continue;
+      const b = rects.get(k);
+      let linked = prior.has(k) || windowsLinked(a, b);
+      if (!linked && a && b) linked = snapToRects(b.x, b.y, b.w, b.h, [a]).hit;
+      if (linked) {
+        seen.add(k);
+        queue.push(k);
+      }
+    }
   }
+  attached.clear();
+  for (const k of seen) if (k !== 'main') attached.add(k);
 }
 
 function moveWindow(key, x, y) {
@@ -248,9 +273,9 @@ function onWindowDragEnd(key) {
     for (const k of WINDOW_KEYS) {
       if (!wins[k]) continue;
       if (wins[k].el.style.display === 'none') continue;
-      if (snapSubToMain(k)) attached.add(k);
-      else attached.delete(k);
+      snapSubToMain(k); // 顺带把拖到主窗磁吸范围的散窗吸上，但不在此删除间接相连的窗
     }
+    refreshAttachedToMain();
   } else if (key && wins[key]) {
     if (snapSubToMain(key)) attached.add(key);
     else attached.delete(key);
@@ -579,7 +604,10 @@ export async function open(args = {}) {
     onMinimize: () => win?.minimize(),
     onSkinChange: (size) => fit(size),
     syncPanels: () => syncPanels(),
-    onLayoutReset: () => resetWindowLayout(),
+    // 仅用户主动换肤/恢复默认布局时才重置外壳窗口。
+    // 启动时 engine.init() 里的 setSkin() 也会触发这个回调，那时不能清掉刚读出来的布局存档，
+    // 否则刷新后只恢复主窗，子窗会被打回初始位置，拖动主窗就会“分家”。
+    onLayoutReset: () => { if (inited) resetWindowLayout(); },
     setOnTop: (on) => {
       if (!win) return;
       offTopFocus?.();
