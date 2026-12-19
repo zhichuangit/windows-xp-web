@@ -21,6 +21,13 @@ probe.height = 1;
 const probeCtx = probe.getContext('2d', { willReadFrequently: true });
 const colorCache = new Map();
 
+// 程序图标兜底：很多皮肤（68 套）的 <icon> 只写了位置、没写贴图，或 XML 里的扩展名/大小写和包内文件对不上。
+// 这些槽位不能手画一个绿色音符——用客户端真正的 TTPlayer 图标（从 TTPlayer.exe 抠出来的原图）顶上。
+const appIconProbe = new Image();
+let appIconReady = false;
+appIconProbe.onload = () => { appIconReady = true; };
+appIconProbe.src = 'icons/xp/48/ttplayer.png';
+
 // 任意 CSS 颜色 → [r,g,b]（皮肤 XML 里 #rrggbb / 命名色 / rgb() 都能吃）
 function rgbOf(color) {
   // 皮肤清单里的颜色统一是 [a, r, g, b]（Skin.xml 的 color_* 带 alpha，服务端就是这么存的，
@@ -348,17 +355,10 @@ export class Renderer {
 
     const scale = skin.panelScale(layout, panel);
 
-    // 皮肤自带的程序图标位：包里真有这张图就画它，否则画一个音符。
+    // 皮肤自带的程序图标位：优先用皮肤包里的贴图（XML 写错扩展名时按同名换扩展名再找），
+    // 皮肤确实没带图标时用客户端真正的程序图标兜底。
     const iconEl = skin.el(layout, 'icon');
-    if (iconEl && iconEl.rect) {
-      const box = skin.mapRect(layout, iconEl.rect, panel);
-      const image = skin.image(iconEl.attrs.icon || iconEl.attrs.image || iconEl.attrs.icon1);
-      if (image) {
-        this.drawPlate(iconEl.attrs.icon || iconEl.attrs.image || iconEl.attrs.icon1, box, 'center');
-      } else if (box.w > 4) {
-        this.drawNoteIcon(box, skin.palette.accent);
-      }
-    }
+    if (iconEl && iconEl.rect) this.drawIconSlot(layout, panel, iconEl);
 
     // 少数皮肤的播放器上还挂着一条工具条（3 套），贴图照画，按钮不做命中——
     // 它对应的功能网页版没有（搜索/换肤那种），画个假按钮反而更误导。
@@ -472,14 +472,59 @@ export class Renderer {
     this.drawButton('player', layout, 'exit', panel);
   }
 
+  // 皮肤 <icon> 元素对应的贴图：先按声明的名字找；找不到时按同名换扩展名（.ico/.png/.bmp）再找
+  // ——不少旧皮肤的 XML 写 TTPlayer.png 而包里实际是 TTPlayer.ico（或反过来）。
+  iconImageOf(skin, el) {
+    const name = el.attrs.icon || el.attrs.image || el.attrs.icon1;
+    if (!name) return null;
+    const direct = skin.image(name);
+    if (direct) return direct;
+    const base = String(name).replace(/\\/g, '/').toLowerCase().replace(/\.[a-z0-9]+$/, '');
+    if (!base) return null;
+    for (const ext of ['.ico', '.png', '.bmp']) {
+      const alt = skin.image(base + ext);
+      if (alt) return alt;
+    }
+    return null;
+  }
+
+  // 画一个图标位：贴图优先，其次客户端真正的程序图标，最后才是内置音符。
+  // 位置写成 500,500,500,500 或 -50,-50 这类窗口外坐标的（表示“不用这个槽”）直接跳过。
+  drawIconSlot(layout, panel, el) {
+    if (!el || !el.rect) return false;
+    const r = el.rect;
+    if (r.width < 4 || r.height < 4) return false;
+    if (r.left >= layout.width || r.top >= layout.height || r.right <= 0 || r.bottom <= 0) return false;
+    const skin = this.app.skin;
+    const box = skin.mapRect(layout, r, panel);
+    if (box.w < 4 || box.h < 4) return false;
+    const ctx = this.ctx;
+    const image = this.iconImageOf(skin, el);
+    if (image) {
+      const scale = Math.min(box.w / image.w, box.h / image.h, 1.6);
+      const dw = image.w * scale;
+      const dh = image.h * scale;
+      let x = box.x + (box.w - dw) / 2;
+      const align = el.attrs.align || 'center';
+      if (align === 'left') x = box.x;
+      else if (align === 'right') x = box.x + box.w - dw;
+      const y = box.y + (box.h - dh) / 2;
+      ctx.drawImage(image.img, Math.round(x), Math.round(y), Math.round(dw), Math.round(dh));
+      return true;
+    }
+    if (appIconReady) {
+      const s = Math.min(box.w, box.h);
+      ctx.drawImage(appIconProbe, Math.round(box.x + (box.w - s) / 2), Math.round(box.y + (box.h - s) / 2), Math.round(s), Math.round(s));
+      return true;
+    }
+    if (box.w > 4) this.drawNoteIcon(box, skin.palette.accent);
+    return false;
+  }
+
   // 子窗自己的图标位（列表/歌词/均衡器各有 1~2 套皮肤写了 <icon>）。
   drawWindowIcon(layout, panel) {
-    const skin = this.app.skin;
-    const el = skin.el(layout, 'icon');
-    if (!el || !el.rect) return;
-    const name = el.attrs.icon || el.attrs.image || el.attrs.icon1;
-    if (!name || !skin.image(name)) return;
-    this.drawPlate(name, skin.mapRect(layout, el.rect, panel), el.attrs.align || 'center');
+    const el = this.app.skin.el(layout, 'icon');
+    if (el && el.rect) this.drawIconSlot(layout, panel, el);
   }
 
   drawNoteIcon(box, accent) {
