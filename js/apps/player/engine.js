@@ -98,6 +98,12 @@ export class PlayerEngine {
     this.onlineQueue = [];
     this.onlineQueueId = '';
     this.onlineQueueName = '';
+    // 播放列表窗的多歌单（照 QYMusic 的 PlaylistStore）：默认列表始终存在；每个在线音乐仓
+    // 在第一次播放时登记为独立歌单，与默认本地列表并列，互不混入曲目。
+    this.playlistViews = { default: { id: 'default', name: '默认列表', kind: 'local' } };
+    this.playlistOrder = ['default'];
+    this.playlistViewId = 'default';
+    this.viewScrolls = { default: 0 };
     this.selection = new Set();
     this.lyricLines = [];
     this.lyricIndex = -1;
@@ -151,6 +157,97 @@ export class PlayerEngine {
     return this.queue[this.state.currentIndex] || null;
   }
 
+  // 当前播放队列对应的歌单 id（默认本地列表 / 某个在线仓）。
+  get activeQueueViewId() {
+    return this.playSource === 'online' ? `online:${this.onlineQueueId}` : 'default';
+  }
+
+  // 播放列表窗当前展示的曲目：默认列表直接引用 this.tracks，在线歌单用各自独立快照。
+  get playlistViewTracks() {
+    const view = this.playlistViews[this.playlistViewId];
+    if (view && view.kind === 'online') return view.tracks || [];
+    return this.tracks;
+  }
+
+  // 列表窗里高亮的“正在播放”行：只有正在查看的歌单就是当前播放队列时才亮。
+  isViewTrackPlaying(index) {
+    return this.playlistViewId === this.activeQueueViewId && index === this.state.currentIndex;
+  }
+
+  setViewScroll(value) {
+    const n = Math.max(0, Math.floor(Number(value) || 0));
+    this.viewScrolls[this.playlistViewId] = n;
+    this.state.scroll = n;
+  }
+
+  // 切换列表窗当前显示的歌单（不打断正在播放的音乐；双击曲目才播放该歌单）。
+  showPlaylistView(id, opts = {}) {
+    if (!this.playlistViews[id]) return false;
+    const changed = this.playlistViewId !== id;
+    this.playlistViewId = id;
+    if (changed || opts.force) {
+      this.selection.clear();
+      this.selAnchor = null;
+      this.pointer.hoverRow = null;
+    }
+    const tracks = this.playlistViewTracks;
+    this.state.scroll = clamp(
+      Math.floor(Number(this.viewScrolls[id]) || 0),
+      0, Math.max(0, tracks.length - 1),
+    );
+    if (!opts.silent) this.persistSoon();
+    return changed;
+  }
+
+  // 在线仓库的长名称在左侧歌单里缩短显示；未知仓库也按常见后缀压缩到 6 字以内。
+  shortOnlinePlaylistName(pl) {
+    const fixed = {
+      all: '全部在线',
+      'store:hk-male': '香港男声',
+      'store:hk-female': '香港女声',
+      'store:hk-group': '港乐组合',
+      'store:tw-male': '宝岛男声',
+      'store:tw-female': '宝岛女声',
+      'store:tw-group': '宝岛组合',
+    };
+    if (pl && fixed[pl.id]) return fixed[pl.id];
+    const raw = String((pl && pl.name) || '').trim();
+    const trimmed = raw.replace(/[（(].*?[)）]/g, '').replace(/经典金曲|怀旧金曲|金曲|对唱|·/g, '').trim();
+    return (trimmed || raw || '在线歌单').slice(0, 6);
+  }
+
+  // 把在线音乐仓登记为独立歌单（已存在则刷新曲目），并排在默认列表后面。
+  ensureOnlinePlaylist(pl, opts = {}) {
+    if (!pl || !pl.id) return null;
+    const key = `online:${pl.id}`;
+    const existed = !!this.playlistViews[key];
+    this.playlistViews[key] = {
+      id: key,
+      name: this.shortOnlinePlaylistName(pl),
+      kind: 'online',
+      playlistId: pl.id,
+      sourceName: pl.name || '',
+      tracks: Array.isArray(pl.tracks) ? pl.tracks.slice() : [],
+    };
+    if (!existed) {
+      // 追加在末尾，刷新恢复按 onlinePlaylistIds 原顺序重建时不会颠倒
+      this.playlistOrder.push(key);
+    }
+    if (!existed && !opts.silent) this.persistSoon();
+    return key;
+  }
+
+  // 刷新恢复：按上次保存的歌单顺序，从已加载的在线目录重建各仓库歌单。
+  restoreOnlinePlaylists(catalog, ids) {
+    if (!catalog) return;
+    const wanted = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id.startsWith('online:')) : [];
+    for (const key of wanted) {
+      const pid = key.slice(7);
+      const pl = catalog.playlists.find((p) => p.id === pid);
+      if (pl) this.ensureOnlinePlaylist(pl, { silent: true });
+    }
+  }
+
   switchPlaySource(source) {
     const next = source === 'online' ? 'online' : 'local';
     if (this.playSource === next) return;
@@ -158,10 +255,21 @@ export class PlayerEngine {
     else this.onlineIndex = this.state.currentIndex;
     this.playSource = next;
     this.state.currentIndex = next === 'online' ? this.onlineIndex : this.localIndex;
-    this.state.scroll = 0;
+    // 播放来源切换时，播放列表窗跟着切到对应歌单（默认列表或对应在线仓库）。
+    const viewId = this.activeQueueViewId;
+    if (this.playlistViews[viewId]) this.showPlaylistView(viewId, { silent: true });
+    else this.state.scroll = 0;
     this.selection.clear();
     this._titleKey = '';
     this.syncMediaSession();
+  }
+
+  // 默认本地列表才允许增删/排序；在线仓库歌单由音乐窗统一管理，保持只读。
+  requireLocalPlaylistView() {
+    if (this.playlistViewId === 'default') return true;
+    const view = this.playlistViews[this.playlistViewId];
+    this.showToast(`「${(view && view.name) || '在线歌单'}」来自音乐窗，请切回默认列表再操作`);
+    return false;
   }
 
   // 注册可回收的监听器：窗口关掉后这些全局监听不会再被触发，
@@ -338,6 +446,16 @@ export class PlayerEngine {
       this.primeDuration();
       this.prefetchNeighbors(wantIndex);
     }
+    // 本地默认歌单的滚动位置先记下来
+    this.viewScrolls.default = clamp(Number(this.settings.scroll) || 0, 0, Math.max(0, this.tracks.length - 1));
+    this.state.scroll = this.viewScrolls.default;
+    const savedScrolls = this.settings.playlistScrolls && typeof this.settings.playlistScrolls === 'object'
+      ? this.settings.playlistScrolls : {};
+    for (const [key, val] of Object.entries(savedScrolls)) {
+      if (key === 'default' || (typeof key === 'string' && key.startsWith('online:'))) {
+        this.viewScrolls[key] = Math.max(0, Math.floor(Number(val) || 0));
+      }
+    }
     // 在线音乐：上次在音乐窗里播的歌单/歌曲要原地恢复，包括「全部在线音乐」和各仓库歌单。
     let restoredOnline = false;
     if (!this.opts.initialTrack && this.settings.playSource === 'online') {
@@ -346,15 +464,21 @@ export class PlayerEngine {
         const wantPlaylist = String(this.settings.onlineQueueId || this.settings.onlinePlaylistId || '');
         const pl = cat.playlists.find((p) => p.id === wantPlaylist) || null;
         if (pl && pl.tracks.length) {
+          // 先不改 playlistOrder：等后面 restoreOnlinePlaylists 按保存顺序统一重建，避免顺序倒置
           this.onlineQueue = pl.tracks.slice();
           this.onlineQueueId = pl.id;
           this.onlineQueueName = pl.name;
           let idx = this.settings.onlineTrackId ? pl.tracks.findIndex((t) => t.id === this.settings.onlineTrackId) : -1;
           if (idx < 0) idx = Number.isInteger(this.settings.onlineIndex) ? clamp(this.settings.onlineIndex, 0, pl.tracks.length - 1) : 0;
           if (this.playSource !== 'online') this.switchPlaySource('online');
+          else this.showPlaylistView(this.activeQueueViewId, { silent: true, force: true });
           this.onlineIndex = idx;
           this.state.currentIndex = idx;
-          this.state.scroll = clamp(Number(this.settings.onlineScroll) || 0, 0, Math.max(0, this.onlineQueue.length - 1));
+          this.viewScrolls[this.activeQueueViewId] = clamp(
+            Number(savedScrolls[this.activeQueueViewId] ?? this.settings.onlineScroll) || 0,
+            0, Math.max(0, this.onlineQueue.length - 1),
+          );
+          this.state.scroll = this.viewScrolls[this.activeQueueViewId];
           this.settings.onlinePlaylistId = this.settings.onlinePlaylistId || pl.id;
           this.loadLyrics(this.onlineQueue[idx]);
           restoredOnline = true;
@@ -364,6 +488,28 @@ export class PlayerEngine {
       }
     }
     if (!restoredOnline) this.playSource = 'local';
+
+    // 播放列表窗多歌单恢复：重建上次已加载过的在线仓库歌单，并恢复正在查看的歌单。
+    const savedOnlineIds = Array.isArray(this.settings.onlinePlaylistIds)
+      ? this.settings.onlinePlaylistIds.filter((id) => typeof id === 'string' && id.startsWith('online:')) : [];
+    const rawSavedViewId = typeof this.settings.playlistViewId === 'string' ? this.settings.playlistViewId : '';
+    const savedViewId = rawSavedViewId || 'default';
+    const needCatalog = !this.opts.initialTrack && (savedOnlineIds.length > 0 || savedViewId.startsWith('online:'));
+    if (!this.onlineCatalog && needCatalog) {
+      try { await this.loadOnlineCatalog(); } catch (err) { console.warn('[player] 加载在线歌单列表失败', err); }
+    }
+    if (this.onlineCatalog) {
+      const ids = savedOnlineIds.slice();
+      if (restoredOnline && this.onlineQueueId) ids.push(`online:${this.onlineQueueId}`);
+      this.restoreOnlinePlaylists(this.onlineCatalog, ids);
+    }
+    if (rawSavedViewId && this.playlistViews[rawSavedViewId]) this.playlistViewId = rawSavedViewId;
+    else if (restoredOnline && this.playlistViews[this.activeQueueViewId]) this.playlistViewId = this.activeQueueViewId;
+    else this.playlistViewId = 'default';
+    this.state.scroll = clamp(
+      Math.floor(Number(this.viewScrolls[this.playlistViewId]) || 0),
+      0, Math.max(0, this.playlistViewTracks.length - 1),
+    );
     // 外壳传进来的「双击某首歌」优先；否则按上次的播放进度/播放状态恢复（暂停状态不会自动出声）。
     const savedTime = Math.max(0, Number(this.settings.currentTime) || 0);
     const savedPlaying = this.settings.wasPlaying === true;
@@ -1422,10 +1568,14 @@ export class PlayerEngine {
     this.state.currentIndex = index;
     if (this.playSource === 'online') this.onlineIndex = index;
     else this.localIndex = index;
-    // 让当前曲目落在可见行内，跟客户端列表自动跟随一样
-    const rows = this.listRows || 8;
-    if (index < this.state.scroll) this.state.scroll = index;
-    if (index > this.state.scroll + rows - 1) this.state.scroll = index - rows + 1;
+    // 让当前曲目落在它所属歌单的可见行内；只有正在查看该歌单时才同步 state.scroll。
+    const rows = Math.max(1, this.listRows || 8);
+    const viewKey = this.activeQueueViewId;
+    let viewScroll = Math.max(0, Math.floor(Number(this.viewScrolls[viewKey]) || 0));
+    if (index < viewScroll) viewScroll = index;
+    if (index > viewScroll + rows - 1) viewScroll = index - rows + 1;
+    this.viewScrolls[viewKey] = Math.max(0, viewScroll);
+    if (this.playlistViewId === viewKey) this.state.scroll = this.viewScrolls[viewKey];
     this.loadLyrics(track);
     this.audio.load(url, { title: track.title, artist: track.artist });
     const token = (this._playToken = (this._playToken || 0) + 1);
@@ -1459,6 +1609,8 @@ export class PlayerEngine {
   // 显式播放本地音乐列表中的曲目（本地管理页点击时用，避免误播在线队列同下标的歌）。
   playLocalIndex(index) {
     this.switchPlaySource('local');
+    // 即使本来就在放本地音乐，也要把列表窗从在线歌单切回默认列表，保证点哪首就高亮哪首。
+    this.showPlaylistView('default', { silent: true });
     this.playIndex(index);
   }
 
@@ -1543,12 +1695,17 @@ export class PlayerEngine {
   playOnlinePlaylist(playlistId, index, opts = {}) {
     const pl = this.onlineCatalog?.playlists.find((p) => p.id === playlistId);
     if (!pl || !pl.tracks.length) return false;
+    // 原版 QYMusic：每个在线来源在播放列表窗里各自占一个歌单（online-<id>.m3u），
+    // 首次播放时登记/刷新该歌单，并让列表窗立即切过去展示，不混进默认本地列表。
+    const viewId = this.ensureOnlinePlaylist(pl, { silent: true });
     this.onlineQueue = pl.tracks.slice();
     this.onlineQueueId = pl.id;
-    this.onlineQueueName = pl.name;
+    this.onlineQueueName = this.shortOnlinePlaylistName(pl);
     this.onlineIndex = -1;
     if (this.playSource !== 'online') this.switchPlaySource('online');
+    this.showPlaylistView(viewId, { silent: true, force: true });
     this.playIndex(clamp(index | 0, 0, this.onlineQueue.length - 1), opts);
+    this.persist();
     return true;
   }
 
@@ -1783,9 +1940,109 @@ export class PlayerEngine {
   }
 
   // ------------------------------------------------------------ 歌词 / 时长
+  cacheLyric(key, text) {
+    if (!key || !text) return;
+    // 缓存上限 40 首，长会话里不至于把歌词全堆在内存里
+    if (this.lyricCache.size > 40) this.lyricCache.clear();
+    this.lyricCache.set(key, text);
+  }
+
+  // LRCLIB 请求（照 QYMusic src/lyric/lrclib.cpp + lyricsonline.cpp 的容错策略）：
+  // 最多 3 次尝试，退避 0/400/900ms；404 当作没找到，429/5xx/超时重试；JSON 被截断时尽量截到最后一个完整对象。
+  async lrclibRequest(url, timeoutMs = 7000) {
+    const delays = [0, 400, 900];
+    for (let attempt = 0; attempt < delays.length; attempt += 1) {
+      if (delays[attempt]) await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+        if (res.status === 404) return null;
+        if (res.status === 429 || res.status >= 500) continue;
+        if (!res.ok) return null;
+        const raw = await res.text();
+        if (!raw) return null;
+        try { return JSON.parse(raw); } catch {
+          const cut = raw.lastIndexOf('}');
+          if (cut > 0) {
+            const tail = raw.trimStart().startsWith('[') ? ']' : '';
+            try { return JSON.parse(raw.slice(0, cut + 1) + tail); } catch { /* 截断太严重，放弃 */ }
+          }
+          return null;
+        }
+      } catch { /* 网络错误/超时：下一轮重试 */ } finally { clearTimeout(timer); }
+    }
+    return null;
+  }
+
+  // 在线歌词：先精确 /api/get（歌名+歌手+专辑+时长），再 /api/search 按“歌手 歌名”，
+  // 没有带时间轴的结果时退到只用歌名再搜一轮；按标题/歌手/时长差打分取最佳同步歌词。
+  async fetchLrclibLyrics(track, token) {
+    if (!track || !track.title) return '';
+    const clean = (s) => String(s || '').toLowerCase().replace(/[\s\-_'"·.,，。!?！？()（）\[\]【】]/g, '');
+    const title = clean(track.title);
+    const artist = clean(track.artist);
+    const dur = Number(track.duration) || 0;
+
+    const exact = new URLSearchParams({ track_name: track.title, artist_name: track.artist || '' });
+    if (track.album) exact.set('album_name', track.album);
+    if (dur > 0) exact.set('duration', String(Math.round(dur)));
+    const got = await this.lrclibRequest('https://lrclib.net/api/get?' + exact.toString());
+    if (token !== this.lyricToken) return '';
+    if (got && typeof got.syncedLyrics === 'string' && got.syncedLyrics.trim()) return got.syncedLyrics;
+
+    const candidates = [];
+    const seen = new Set();
+    const consider = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const it of list) {
+        if (!it || typeof it.syncedLyrics !== 'string' || !it.syncedLyrics.trim()) continue;
+        const id = it.id != null ? String(it.id) : `${it.trackName}|${it.artistName}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const ct = clean(it.trackName);
+        const ca = clean(it.artistName);
+        let score = 0;
+        if (ct && title && ct === title) score += 50;
+        else if (ct && title && (ct.includes(title) || title.includes(ct))) score += 22;
+        if (artist && ca && ca === artist) score += 34;
+        else if (artist && ca && (ca.includes(artist) || artist.includes(ca))) score += 16;
+        const d = Number(it.duration) || 0;
+        if (dur > 0 && d > 0) {
+          const diff = Math.abs(d - dur);
+          if (diff <= 3) score += 28;
+          else if (diff <= 8) score += 12;
+          else if (diff > 25) score -= 18;
+        }
+        candidates.push({ score, text: it.syncedLyrics });
+      }
+    };
+    const queries = [];
+    if (track.artist) queries.push(`${track.artist} ${track.title}`);
+    queries.push(track.title);
+    for (const q of queries) {
+      const list = await this.lrclibRequest('https://lrclib.net/api/search?q=' + encodeURIComponent(q));
+      if (token !== this.lyricToken) return '';
+      consider(list);
+      if (candidates.length) break;
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    return candidates.length ? candidates[0].text : '';
+  }
+
+  loadOnlineLyrics(track, token) {
+    const key = `lrclib:${track.title || ''}|${track.artist || ''}|${Math.round(Number(track.duration) || 0)}`;
+    const cached = this.lyricCache.get(key);
+    if (cached) { this.applyLyrics(cached, token); return; }
+    this.fetchLrclibLyrics(track, token).then((text) => {
+      if (!text || token !== this.lyricToken || this.destroyed) return;
+      this.cacheLyric(key, text);
+      this.applyLyrics(text, token);
+    }).catch(() => { /* 在线歌词没命中/断网：静默退回标题显示 */ });
+  }
+
   loadLyrics(track) {
-    // 切歌令牌：上一个 fetch 回来得晚时不许把旧歌词盖到新歌上（原来没有这层保护，
-    // 快速连点下一首会看到上一首的歌词）
+    // 切歌令牌：上一个请求回来得晚时不许把旧歌词盖到新歌上（快速连点下一首也不串歌词）
     const token = (this.lyricToken = (this.lyricToken || 0) + 1);
     this.lyricLines = [];
     this.lyricIndex = -1;
@@ -1795,22 +2052,28 @@ export class PlayerEngine {
     const key = track.lrcFile
       ? `file:${track.lrcFile.name}:${track.lrcFile.lastModified}:${track.lrcFile.size}`
       : (track.lrcUrl ? 'url:' + track.lrcUrl : null);
-    if (!key) return;
+    // 没有本地 .lrc / 歌词链接（在线音乐仓的 Opus 都没有）：走 LRCLIB 在线歌词。
+    if (!key) {
+      if (track.title) this.loadOnlineLyrics(track, token);
+      return;
+    }
     const cached = this.lyricCache.get(key);
     if (cached) {
       this.applyLyrics(cached, token);
       return;
     }
+    const fallback = () => {
+      if (token !== this.lyricToken) return;
+      if (track.title) this.loadOnlineLyrics(track, token);
+    };
     const read = track.lrcFile
       ? track.lrcFile.text()
       : fetch(track.lrcUrl).then((r) => (r.ok ? r.text() : ''));
     read.then((text) => {
-      if (!text) return;
-      // 缓存上限 40 首，长会话里不至于把歌词全堆在内存里
-      if (this.lyricCache.size > 40) this.lyricCache.clear();
-      this.lyricCache.set(key, text);
+      if (!text || !parseLRC(text).lines.length) { fallback(); return; }
+      this.cacheLyric(key, text);
       this.applyLyrics(text, token);
-    }).catch(() => { /* 歌词读不到不算错误，静默退回标题显示 */ });
+    }).catch(fallback);
   }
 
   applyLyrics(text, token) {
@@ -1971,22 +2234,27 @@ export class PlayerEngine {
       // 「查找」：没有独立的搜索框，先做成“定位到正在播放的那一行”，
       // 列表很长时这是这个按钮最常用的用途；定位不到就提示。
       case 'find': {
-        const idx = this.localIndex;
-        if (idx < 0) { this.showToast('默认播放列表还没有曲目'); break; }
+        const viewTracks = this.playlistViewTracks;
+        if (!viewTracks.length) { this.showToast('当前歌单还没有曲目'); break; }
+        // 正在查看的歌单就是当前播放队列时定位到正在播放行；其它歌单先定位到第一行。
+        let idx = this.playlistViewId === this.activeQueueViewId ? this.state.currentIndex : -1;
+        if (idx < 0 || idx >= viewTracks.length) idx = 0;
         this.selection.clear();
         this.selection.add(idx);
         const rows = Math.max(1, this.listRows || 8);
         if (idx < this.state.scroll || idx >= this.state.scroll + rows) {
-          this.state.scroll = clamp(idx - Math.floor(rows / 2), 0, Math.max(0, this.tracks.length - rows));
+          this.setViewScroll(clamp(idx - Math.floor(rows / 2), 0, Math.max(0, viewTracks.length - rows)));
         }
-        this.showToast('已定位到：' + ((this.tracks[idx] || {}).title || ''));
+        this.showToast('已定位到：' + ((viewTracks[idx] || {}).title || ''));
         break;
       }
-      // 「编辑」：弹出当前曲目的信息/操作菜单（歌词偏移、复制信息等都在里面）
+      // 「编辑」：弹出正在查看歌单里当前/选中曲目的信息与操作菜单
       case 'edit': {
-        const idx = this.state.currentIndex;
-        const track = this.queue[idx];
-        if (!track) { this.showToast('先选中一首歌再点编辑'); break; }
+        const viewTracks = this.playlistViewTracks;
+        let idx = this.playlistViewId === this.activeQueueViewId ? this.state.currentIndex : -1;
+        if (idx < 0 || idx >= viewTracks.length) idx = this.selection.size ? [...this.selection][0] : 0;
+        const track = viewTracks[idx];
+        if (!track) { this.showToast('当前歌单还没有曲目'); break; }
         this.showTrackInfo(track);
         break;
       }
@@ -2040,23 +2308,43 @@ export class PlayerEngine {
     const panel = page === 'main' ? (hit && hit.panel) : page;
     const playing = this.state.playing && !this.audio.paused;
 
+    if (hit && hit.kind === 'plist') {
+      const view = this.playlistViews[hit.id];
+      if (!view) return [];
+      return [
+        { label: '显示此歌单', checked: this.playlistViewId === hit.id, run: () => this.showPlaylistView(hit.id) },
+        { label: `共 ${view.kind === 'online' ? (view.tracks || []).length : this.tracks.length} 首曲目`, disabled: true },
+        { sep: true },
+        { label: '恢复默认列表', run: () => this.showPlaylistView('default') },
+      ];
+    }
+
     if (hit && (page === 'row' || (page === 'main' && hit.kind === 'row'))) {
-      // 播放列表窗永远只属于默认播放列表（本地 tracks）；即使当前在放音乐窗的在线歌曲，右键也操作本地曲目。
+      // 播放列表窗按当前查看的歌单操作：默认列表增删本地曲目；在线歌单只读，双击/右键播放走音乐窗在线队列。
+      const view = this.playlistViews[this.playlistViewId] || this.playlistViews.default;
+      const tracks = this.playlistViewTracks;
       const index = hit.index;
-      const track = this.tracks[index];
+      const track = tracks[index];
       if (!track) return [];
+      const isOnlineView = view.kind === 'online';
       const picked = this.selection.has(index) ? this.selection.size : 1;
       const fileName = track.file ? track.file.name
         : (track.url ? decodeURIComponent(String(track.url).split('/').pop() || '') : track.title);
       return [
-        { label: '播放', run: () => { this.switchPlaySource('local'); this.playIndex(index); } },
-        { label: '下一首播放', run: () => this.playNextAfter(index), disabled: this.playSource !== 'local' },
+        {
+          label: '播放',
+          run: () => {
+            if (isOnlineView) this.playOnlinePlaylist(view.playlistId, index);
+            else this.playLocalIndex(index);
+          },
+        },
+        isOnlineView ? null : { label: '下一首播放', run: () => this.playNextAfter(index), disabled: this.playSource !== 'local' },
         { sep: true },
         { label: '复制文件名', run: () => this.copyText(fileName) },
         track.url ? { label: '复制音频链接', run: () => this.copyText(new URL(track.url, location.href).href) } : null,
         { label: '文件信息', run: () => this.showTrackInfo(track) },
-        { sep: true },
-        {
+        isOnlineView ? null : { sep: true },
+        isOnlineView ? null : {
           label: picked > 1 ? `从列表删除所选 ${picked} 首` : '从列表删除',
           run: () => {
             if (picked <= 1) { this.selection.clear(); this.selection.add(index); }
@@ -2067,17 +2355,21 @@ export class PlayerEngine {
     }
 
     if (panel === 'playlist') {
+      const isOnlineView = this.playlistViewId !== 'default';
+      const view = this.playlistViews[this.playlistViewId];
+      const viewTracks = this.playlistViewTracks;
       return [
-        { label: '添加文件…', run: () => this.openFiles() },
-        { label: '载入站点曲库', run: () => this.loadSiteTracks() },
+        { label: '添加文件…', run: () => { this.showPlaylistView('default'); this.openFiles(); } },
+        { label: '载入站点曲库', run: () => { this.showPlaylistView('default'); this.loadSiteTracks(); } },
         { sep: true },
-        { label: '排序列表', run: () => this.sortTracks(), disabled: !hasTracks },
-        { label: '打乱顺序', run: () => this.shuffleTracks(), disabled: !hasTracks },
-        { label: '清空列表', run: () => this.clearTracks(), disabled: !hasTracks },
+        { label: '排序列表', run: () => this.sortTracks(), disabled: isOnlineView || !viewTracks.length },
+        { label: '打乱顺序', run: () => this.shuffleTracks(), disabled: isOnlineView || !viewTracks.length },
+        { label: '清空列表', run: () => this.clearTracks(), disabled: isOnlineView || !viewTracks.length },
         { sep: true },
+        { label: `恢复默认列表`, run: () => this.showPlaylistView('default'), disabled: this.playlistViewId === 'default' },
         { label: '隐藏播放列表窗', run: () => { this.state.showList = false; this.refit(); this.persist(); } },
         { label: '窗口设置…', go: 'main' },
-      ];
+      ].filter(Boolean);
     }
 
     if (panel === 'eq') {
@@ -2488,6 +2780,7 @@ export class PlayerEngine {
     this.pointer.y = y;
     this.pointer.down = { x, y, hit, moved: false, clientX: e.clientX, clientY: e.clientY };
     if (!hit) return;
+    if (hit.kind === 'plist') { this.showPlaylistView(hit.id); return; }
     if (hit.kind === 'button') { this.pointer.pressedTag = hit.tag; return; }
     if (hit.kind === 'seek' || hit.kind === 'volume' || hit.kind === 'slider') {
       this.pointer.drag = { kind: 'slider', hit };
@@ -2496,7 +2789,7 @@ export class PlayerEngine {
     }
     if (hit.kind === 'row') {
       const index = hit.index;
-      const qlen = this.tracks.length;
+      const qlen = this.playlistViewTracks.length;
       if (e.shiftKey && this.selection.size) {
         // 锚点必须是“上一次点的那一行”。以前取 [...selection].pop()，也就是选中集里序号最大的那行，
         // 先点第 5 行再 Ctrl 点第 2 行，Shift 点第 6 行会按 5 起算，圈错一大片。
@@ -2521,8 +2814,8 @@ export class PlayerEngine {
       return;
     }
     if (hit.kind === 'scrollup' || hit.kind === 'scrolldown') {
-      const max = Math.max(0, this.tracks.length - (this.listRows || 8));
-      this.state.scroll = clamp(this.state.scroll + (hit.kind === 'scrollup' ? -1 : 1), 0, max);
+      const max = Math.max(0, this.playlistViewTracks.length - (this.listRows || 8));
+      this.setViewScroll(clamp(this.state.scroll + (hit.kind === 'scrollup' ? -1 : 1), 0, max));
       this.persist();
       return;
     }
@@ -2611,7 +2904,7 @@ export class PlayerEngine {
         if (!geo || geo.maxScroll <= 0) return;
         const span = Math.max(1, geo.track.h - (geo.thumb ? geo.thumb.h : 0));
         const delta = ((y - drag.y0) / span) * geo.maxScroll;
-        this.state.scroll = clamp(Math.round(drag.scroll0 + delta), 0, geo.maxScroll);
+        this.setViewScroll(clamp(Math.round(drag.scroll0 + delta), 0, geo.maxScroll));
         return;
       }
     }
@@ -2622,7 +2915,8 @@ export class PlayerEngine {
     const tag = hit && hit.tag ? hit.tag : null;
     if (tag !== this.pointer.hoverTag) this.pointer.hoverTag = tag;
     this.pointer.hoverRow = hit && hit.kind === 'row' ? hit.index : null;
-    const wantCursor = hit && (hit.kind === 'seek' || hit.kind === 'volume' || hit.kind === 'slider' || hit.kind === 'visual') ? 'pointer' : 'default';
+    const wantCursor = hit && (hit.kind === 'seek' || hit.kind === 'volume' || hit.kind === 'slider'
+      || hit.kind === 'visual' || hit.kind === 'plist' || hit.kind === 'row') ? 'pointer' : 'default';
     const cv = this.curTarget()?.canvas;
     if (cv && cv.style.cursor !== 'move' && cv.style.cursor !== wantCursor) cv.style.cursor = wantCursor;
   }
@@ -2711,10 +3005,10 @@ export class PlayerEngine {
     if (hit && (hit.panel === 'playlist' || hit.kind === 'row' || hit.kind === 'scrollthumb'
       || hit.kind === 'scrollup' || hit.kind === 'scrolldown')) {
       const rows = Math.max(1, this.listRows || 8);
-      const max = this.listScrollMax != null ? this.listScrollMax : Math.max(0, this.tracks.length - rows);
+      const max = this.listScrollMax != null ? this.listScrollMax : Math.max(0, this.playlistViewTracks.length - rows);
       const next = clamp(this.state.scroll + (steps || 1), 0, max);
       if (next !== this.state.scroll) {
-        this.state.scroll = next;
+        this.setViewScroll(next);
         this.persistSoon();
       }
       return;
@@ -2729,7 +3023,12 @@ export class PlayerEngine {
   onDoubleClick(e) {
     const { x, y } = this.toSkinCoords(e);
     const hit = this.hitTest(x, y);
-    if (hit && hit.kind === 'row') { this.playLocalIndex(hit.index); return; }
+    if (hit && hit.kind === 'row') {
+      const view = this.playlistViews[this.playlistViewId];
+      if (view && view.kind === 'online') this.playOnlinePlaylist(view.playlistId, hit.index);
+      else this.playLocalIndex(hit.index);
+      return;
+    }
     // 只认"面板空白/频谱"才切迷你模式：以前双击播放键、下一首键也会把窗口缩掉
     if (!hit || (hit.kind !== 'panel' && hit.kind !== 'visual')) return;
     if (hit.panel === 'player' || hit.panel === 'mini') {
@@ -2833,6 +3132,7 @@ export class PlayerEngine {
       this.loadLyrics(this.tracks[0]);
     }
 
+    if (added.length) this.showPlaylistView('default', { silent: true });
     // 拖放/选完直接开唱：没有正在播放的曲目时，从刚加进来的第一首开始。
     const idle = !this.state.playing || this.state.currentIndex < 0 || !this.audio.el.src;
     if (added.length && (opts.play || idle)) {
@@ -2893,6 +3193,7 @@ export class PlayerEngine {
   }
 
   removeSelected() {
+    if (!this.requireLocalPlaylistView()) return;
     if (!this.selection.size) { this.showToast('先在列表里选中要删除的曲目'); return; }
     // 播放列表窗永远操作默认播放列表；即使音乐窗正在放歌，也独立增删本地曲目。
     const currentLocal = this.tracks[this.localIndex];
@@ -2916,11 +3217,13 @@ export class PlayerEngine {
     if (this.localIndex >= 0) this.selection.add(this.localIndex);
     const rows = Math.max(1, this.listRows || 8);
     this.state.scroll = clamp(this.state.scroll, 0, Math.max(0, this.tracks.length - rows));
+    this.viewScrolls.default = this.state.scroll;
     this.persist();
     this.showToast(removed.length ? `已删除 ${removed.length} 首` : '没有可删除的曲目');
   }
 
   clearTracks() {
+    if (!this.requireLocalPlaylistView()) return;
     if (!this.tracks.length) { this.showToast('播放列表已经是空的'); return; }
     const wasLocalPlaying = this.playSource === 'local';
     for (const track of this.tracks) {
@@ -2939,12 +3242,15 @@ export class PlayerEngine {
       this._deskLyricText = null;
     }
     this.trackSeq = 1;
+    this.state.scroll = 0;
+    this.viewScrolls.default = 0;
     // 清空后必须落盘，否则刷新页面曲库又整份长回来
     this.persist();
     this.showToast('播放列表已清空');
   }
 
   sortTracks() {
+    if (!this.requireLocalPlaylistView()) return;
     if (!this.tracks.length) return;
     const wasLocalPlaying = this.playSource === 'local';
     const currentLocal = this.tracks[this.localIndex];
@@ -2955,11 +3261,13 @@ export class PlayerEngine {
     this.selection.clear();
     if (this.localIndex >= 0) this.selection.add(this.localIndex);
     this.state.scroll = 0;
+    this.viewScrolls.default = 0;
     this.persist();
     this.showToast('已按标题排序');
   }
 
   shuffleTracks() {
+    if (!this.requireLocalPlaylistView()) return;
     if (!this.tracks.length) return;
     const wasLocalPlaying = this.playSource === 'local';
     // 打乱后要按对象引用把"本地正在播放的那首"找回来，避免影响音乐窗的在线队列。
@@ -2973,6 +3281,7 @@ export class PlayerEngine {
     this.selection.clear();
     if (this.localIndex >= 0) this.selection.add(this.localIndex);
     this.state.scroll = 0;
+    this.viewScrolls.default = 0;
     this.persist();
     this.showToast('播放列表已打乱');
   }
@@ -3171,6 +3480,10 @@ export class PlayerEngine {
     const wasPlaying = pending
       ? pending.autoplay && pending.token === this._playToken
       : (!this.audio.paused && !this.audio.ended && this.state.playing);
+    const localScroll = Math.max(0, Math.floor(Number(this.viewScrolls.default) || 0));
+    const onlineScroll = this.onlineQueueId && this.viewScrolls[`online:${this.onlineQueueId}`] != null
+      ? Math.max(0, Math.floor(Number(this.viewScrolls[`online:${this.onlineQueueId}`]) || 0))
+      : Math.max(0, Math.floor(Number(this.settings.onlineScroll) || 0));
     const data = {
       skinId: this.settings.skinId,
       zoom: this.state.zoom,
@@ -3196,14 +3509,18 @@ export class PlayerEngine {
       deskLyricOnTop: this.deskLyric ? this.deskLyric.onTop : this.settings.deskLyricOnTop,
       deskLyricBox: this.deskLyric && this.deskLyric.dragged ? this.deskLyric.box : (this.settings.deskLyricBox || null),
       currentIndex: this.playSource === 'local' ? this.state.currentIndex : this.localIndex,
-      scroll: this.playSource === 'local' ? this.state.scroll : (Number(this.settings.scroll) || 0),
+      scroll: localScroll,
+      // 多歌单：当前查看的歌单、每个歌单的滚动位置，以及已经登记过的在线仓库歌单
+      playlistViewId: this.playlistViewId,
+      playlistScrolls: { ...this.viewScrolls },
+      onlinePlaylistIds: this.playlistOrder.filter((id) => id !== 'default'),
       // 刷新恢复：播放来源（本地/在线）、在线歌单与曲目、进度、是否正在播放
       playSource: this.playSource,
       onlineQueueId: this.onlineQueueId || '',
       onlineQueueName: this.onlineQueueName || '',
       onlineIndex: this.onlineIndex,
       onlineTrackId: this.playSource === 'online' && current ? current.id : '',
-      onlineScroll: this.playSource === 'online' ? this.state.scroll : (Number(this.settings.onlineScroll) || 0),
+      onlineScroll: onlineScroll,
       onlinePlaylistId: (this.browserView && this.browserView.onlinePlaylist) || this.settings.onlinePlaylistId || '',
       playbackLoaded: !!(pending || this.audio.el.getAttribute('src')),
       currentTime,
