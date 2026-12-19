@@ -1403,9 +1403,9 @@ export class Renderer {
     ctx.font = `${px}px ${fontStack(face)}`;
     ctx.textBaseline = 'middle';
 
-    // 序号列/时长列宽度按最长的内容量出来：固定 18px 时三位序号 "100." 会把
-    // 后面的歌名顶掉（"100.歌手…" 连空格都没了），超过一小时的 "1:02:33" 也会压到歌名上。
-    const numberW = Math.max(16, 18 * scale, ctx.measureText(String(Math.max(tracks.length, 1)) + '.').width + 6);
+    // 序号列宽固定 18px（照 QYMusic：不要按总曲目数 1000+ 去量四位数宽度，
+    // 那样一位数序号前会空出一大片，歌名整体被推到右边）。
+    const numberW = Math.max(16, 18 * scale);
     const durW = Math.max(30, px * 2.6, ctx.measureText('00:00:00').width + 6);
 
     for (let row = 0; row < gridCount; row++) {
