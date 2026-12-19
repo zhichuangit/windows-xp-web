@@ -1,6 +1,8 @@
 // 画图：铅笔 / 橡皮 / 颜色 / 清空 / 另存为，够涂两笔。
 import { runtime } from '../shell/runtime.js';
 import { el } from '../shell/dom.js';
+import { getNode, createImageFile, setNodeImage } from '../shell/fs.js';
+import { promptBox, alertBox } from '../shell/dialog.js';
 
 let counter = 0;
 
@@ -44,17 +46,48 @@ export function open() {
     colors.append(swatch);
   }
 
-  const clearBtn = el('button', { class: 'xp-btn', text: '清空', style: { height: '22px', minWidth: '48px' } });  clearBtn.addEventListener('click', () => {
+  const clearBtn = el('button', { class: 'xp-btn', text: '清空', style: { height: '22px', minWidth: '48px' } });
+  clearBtn.addEventListener('click', () => {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   });
-  const saveBtn = el('button', { class: 'xp-btn', text: '另存为', style: { height: '22px', minWidth: '56px' } });
-  saveBtn.addEventListener('click', () => {
+  const saveBtn = el('button', { class: 'xp-btn', text: '保存', style: { height: '22px', minWidth: '48px' } });
+  saveBtn.addEventListener('click', () => saveToPictures());
+
+  // 画图保存进虚拟文件系统的「我的图片」，资源管理器里双击就能用图片查看器打开。
+  let currentFileId = null;
+  let currentName = '未命名';
+  let win = null;
+
+  function refreshTitle() {
+    win?.setTitle(`${currentName} - 画图`);
+  }
+
+  function saveToPictures() {
+    const dataUrl = canvas.toDataURL('image/png');
+    if (currentFileId && getNode(currentFileId)) {
+      if (!setNodeImage(currentFileId, dataUrl)) alertBox('保存失败：图片太大，浏览器存储空间不足。', '画图', 'error');
+      return;
+    }
+    promptBox('文件名：', `${currentName}.png`, '另存为').then((name) => {
+      if (name === null) return;
+      const id = createImageFile('my-pictures', name || `${currentName}.png`, dataUrl);
+      if (!id) {
+        alertBox('保存失败：图片太大，浏览器存储空间不足。', '画图', 'error');
+        return;
+      }
+      currentFileId = id;
+      currentName = (getNode(id)?.name || `${currentName}.png`).replace(/\.png$/i, '');
+      refreshTitle();
+    });
+  }
+
+  function exportToComputer() {
     const link = document.createElement('a');
-    link.download = '未命名.png';
+    link.download = `${currentName}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
-  });
+  }
 
   const status = el('div', { class: 'paint-status', text: '就绪' });
   const wrap = el('div', { class: 'paint-canvas-wrap' }, canvas);
@@ -62,7 +95,7 @@ export function open() {
     el('div', { class: 'paint' },
       el('div', { class: 'paint-bar' },
         tools, el('div', { class: 'paint-sep' }), clearBtn, saveBtn, el('div', { style: { flex: '1' } }),
-        el('span', { class: 'paint-hint', text: '左键画，右键菜单里可以另存为' })),
+        el('span', { class: 'paint-hint', text: '左键画，保存到「我的图片」' })),
       el('div', { class: 'paint-palette' }, colors),
       wrap,
       status));
@@ -84,7 +117,7 @@ export function open() {
     ctx.drawImage(tmp, 0, 0);
   }).observe(wrap);
 
-  const win = runtime.wm.open({
+  win = runtime.wm.open({
     id: `paint-${++counter}`,
     appId: `paint-${counter}`,
     title: '未命名 - 画图',
@@ -96,8 +129,14 @@ export function open() {
     body,
     menubar: [
       { label: '文件(F)', items: () => [
-        { label: '新建(N)', onClick: () => clearBtn.click() },
-        { label: '保存(S)', onClick: () => saveBtn.click() },
+        { label: '新建(N)', onClick: () => {
+          clearBtn.click();
+          currentFileId = null;
+          currentName = '未命名';
+          refreshTitle();
+        } },
+        { label: '保存(S)', accel: 'Ctrl+S', onClick: () => saveToPictures() },
+        { label: '导出到本机(E)...', onClick: () => exportToComputer() },
         { separator: true },
         { label: '退出(X)', onClick: () => win.close() },
       ] },
@@ -105,6 +144,7 @@ export function open() {
       { label: '帮助(H)', items: () => [{ label: '关于画图(A)', onClick: () => runtime.launch('sysprops') }] },
     ],
   });
+  refreshTitle();
 
   const pos = (e) => {
     const rect = canvas.getBoundingClientRect();

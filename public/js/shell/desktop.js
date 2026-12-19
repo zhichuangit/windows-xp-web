@@ -2,8 +2,10 @@
 import { el } from './dom.js';
 import { iconImg } from './icons.js';
 import { showMenu } from './menu.js';
-import { dialog } from './dialog.js';
-import { recycleCount } from './fs.js';
+import { dialog, alertBox, confirmBox, promptBox } from './dialog.js';
+import {
+  recycleCount, childrenOf, createFolder, createTextFile, moveToRecycle, renameNode, canModifyNode, pathOf,
+} from './fs.js';
 import { bus } from './dom.js';
 
 const ITEMS = [
@@ -101,12 +103,95 @@ export class Desktop {
       });
       this.root.append(node);
     }
+
+    // 桌面上用户自己新建的文件夹、文本文档、保存的图片
+    for (const item of childrenOf('desktop-dir')) {
+      const icon = item.kind === 'folder' ? 'folder' : (item.icon || (item.ext === 'txt' ? 'txt' : 'document'));
+      const node = el('div', { class: 'desk-icon', dataset: { id: item.id }, title: item.name },
+        iconImg(icon, 32), el('span', { class: 'label', text: item.name }));
+      node.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (e.ctrlKey) {
+          this.selected.has(item.id) ? this.selected.delete(item.id) : this.selected.add(item.id);
+        } else if (!this.selected.has(item.id)) {
+          this.selected = new Set([item.id]);
+        }
+        this.syncSelection();
+        const now = performance.now();
+        if (this.lastClick.id === item.id && now - this.lastClick.at < 600) {
+          this.lastClick = { id: null, at: 0 };
+          this.openGuardUntil = now + 450;
+          this.openUserItem(item);
+        } else {
+          this.lastClick = { id: item.id, at: now };
+        }
+      });
+      node.addEventListener('dblclick', () => {
+        if (performance.now() < this.openGuardUntil) return;
+        this.openUserItem(item);
+      });
+      node.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.selected = new Set([item.id]);
+        this.syncSelection();
+        showMenu(e.clientX, e.clientY, [
+          { label: '打开(O)', bold: true, onClick: () => this.openUserItem(item) },
+          { separator: true },
+          { label: '删除(D)', onClick: () => this.deleteUserItem(item) },
+          { label: '重命名(M)', onClick: () => this.renameUserItem(item) },
+          { separator: true },
+          { label: '属性(R)', onClick: () => this.showUserProperties(item) },
+        ]);
+      });
+      this.root.append(node);
+    }
+  }
+
+  openUserItem(item) {
+    if (item.kind === 'folder') { this.onLaunch?.('explorer', { id: item.id }); return; }
+    if (item.kind === 'app') { this.onLaunch?.(item.app, item.args || {}); return; }
+    if (item.url) { this.onLaunch?.('player', { track: item }); return; }
+    if (item.ext === 'txt') { this.onLaunch?.('notepad', { file: item }); return; }
+    if (item.src) { this.onLaunch?.('viewer', { file: item }); return; }
+    alertBox('Windows 无法打开此文件。', '打开方式', 'warning');
+  }
+
+  async deleteUserItem(item) {
+    const ok = await confirmBox(`确实要把「${item.name}」放入回收站吗？`, '确认删除');
+    if (!ok || !canModifyNode(item.id)) return;
+    moveToRecycle(item.id);
+    this.selected.clear();
+    this.render();
+  }
+
+  async renameUserItem(item) {
+    const value = await promptBox('输入新名称：', item.name, '重命名');
+    if (value === null) return;
+    const res = renameNode(item.id, value);
+    if (!res.ok) { alertBox(res.message, '重命名', 'warning'); return; }
+    this.render();
+  }
+
+  showUserProperties(item) {
+    const type = item.kind === 'folder' ? '文件夹' : `${(item.ext || '文件').toUpperCase()} 文件`;
+    const rows = [`名称：${item.name}`, `类型：${type}`, `位置：${pathOf(item.id)}`, `大小：${item.size ? item.size + ' 字节' : '—'}`];
+    dialog({ title: `${item.name} 属性`, message: rows.join('\n'), icon: 'info' });
   }
 
   syncSelection() {
     for (const node of this.root.children) {
       node.classList.toggle('selected', this.selected.has(node.dataset.id));
     }
+  }
+
+  createDesktopItem(kind) {
+    const id = kind === 'folder' ? createFolder('desktop-dir') : createTextFile('desktop-dir');
+    if (!id) return;
+    this.selected = new Set([id]);
+    this.render();
+    const item = childrenOf('desktop-dir').find((i) => i.id === id);
+    if (item) setTimeout(() => this.renameUserItem(item), 30);
   }
 
   clearSelection() {
@@ -141,8 +226,8 @@ export class Desktop {
       { separator: true },
       { label: '粘贴(P)', disabled: true },
       { label: '新建(W)', items: [
-        { label: '文件夹', icon: 'folderNew', disabled: true },
-        { label: '文本文档', icon: 'txt', onClick: () => this.onLaunch?.('notepad') },
+        { label: '文件夹', icon: 'folderNew', onClick: () => this.createDesktopItem('folder') },
+        { label: '文本文档', icon: 'txt', onClick: () => this.createDesktopItem('txt') },
       ] },
       { separator: true },
       {

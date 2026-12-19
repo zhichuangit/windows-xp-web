@@ -2,12 +2,17 @@
 import { runtime } from '../shell/runtime.js';
 import { el, formatBytes, formatDate } from '../shell/dom.js';
 import { iconImg } from '../shell/icons.js';
-import { getNode, childrenOf, pathOf, parentIdOf, moveToRecycle, restoreFromRecycle, emptyRecycle, recycleEntries, deleteFromRecycle } from '../shell/fs.js';
+import {
+  getNode, childrenOf, pathOf, parentIdOf, moveToRecycle, restoreFromRecycle, emptyRecycle,
+  recycleEntries, deleteFromRecycle, createFolder, createTextFile, renameNode, moveNode, copyNode, canModifyNode,
+} from '../shell/fs.js';
 import { showMenu } from '../shell/menu.js';
-import { dialog, alertBox, confirmBox } from '../shell/dialog.js';
+import { dialog, alertBox, confirmBox, promptBox } from '../shell/dialog.js';
 import { bus } from '../shell/dom.js';
 
 let counter = 0;
+// 资源管理器的剪贴板跨窗口共享：一个窗口复制，另一个窗口也能粘贴。
+let clipboard = { mode: null, ids: [] };
 
 export function open(args = {}) {
   const startId = args.id || 'my-computer';
@@ -51,6 +56,16 @@ class Explorer {
       ],
     });
     this.refresh();
+    this.win.el.tabIndex = -1;
+    // 点击资源管理器任意空白/文件后让窗体拿到键盘焦点，快捷键才生效
+    this.win.el.addEventListener('pointerdown', () => {
+      const active = document.activeElement;
+      if (active === document.body || (this.win.el.contains(active) && !active.closest('input,textarea'))) {
+        this.win.el.focus({ preventScroll: true });
+      }
+    }, true);
+    // 资源管理器快捷键：跟 XP 一样，删、F2 改名、Ctrl+X/C/V、Enter 打开、Backspace 向上。
+    this.win.el.addEventListener('keydown', (e) => this.handleKey(e));
     // 别的窗口删了东西，这里要跟着变
     this.offBus = bus.on('fs:change', () => this.refresh());
     this.win.spec.onBeforeClose = () => { this.offBus?.(); return true; };
@@ -86,12 +101,17 @@ class Explorer {
     this.fileArea.addEventListener('contextmenu', (e) => {
       if (e.target.closest('.file-item')) return;
       e.preventDefault();
+      const writable = ['root', 'drive', 'folder'].includes(this.node.kind) && this.node.id !== 'recycle-bin';
       showMenu(e.clientX, e.clientY, [
         { label: '查看(V)', items: [{ label: '平铺', checked: true }, { label: '详细信息', disabled: true }] },
         { label: '排列图标(I)', onClick: () => this.refresh() },
         { label: '刷新(E)', onClick: () => this.refresh() },
         { separator: true },
-        { label: '新建(W)', items: [{ label: '文件夹', icon: 'folderNew', disabled: true }] },
+        { label: '粘贴(P)', disabled: !(writable && clipboard.ids.length), onClick: () => this.paste() },
+        { label: '新建(W)', items: [
+          { label: '文件夹', icon: 'folderNew', disabled: !writable, onClick: () => this.createHere('folder') },
+          { label: '文本文档', icon: 'txt', disabled: !writable, onClick: () => this.createHere('txt') },
+        ] },
         { separator: true },
         { label: '属性(R)', onClick: () => this.showProperties(this.node) },
       ]);
@@ -174,7 +194,8 @@ class Explorer {
       }
     } else {
       addGroup('文件和文件夹任务', [
-        { text: '创建一个新文件夹', icon: 'folderNew', onClick: () => alertBox('这个虚拟磁盘是只读的。', '新建文件夹', 'warning') },
+        { text: '创建一个新文件夹', icon: 'folderNew', onClick: () => this.createHere('folder') },
+        { text: '新建一个文本文档', icon: 'txt', onClick: () => this.createHere('txt') },
         { text: '将这个文件夹发布到 Web', icon: 'ie', onClick: () => runtime.launch('ie') },
         { text: '共享此文件夹', icon: 'folder', onClick: () => alertBox('共享功能在网页里不可用。', '共享', 'warning') },
       ]);
@@ -254,15 +275,24 @@ class Explorer {
         this.selection = new Set([item.id]);
         this.syncSelection();
         const inBin = this.node.kind === 'recycle';
+        const modifiable = !inBin && canModifyNode(item.id);
         showMenu(e.clientX, e.clientY, [
           { label: '打开(O)', bold: true, onClick: () => this.openItem(item) },
           { label: '资源管理器(X)', disabled: item.kind !== 'folder', onClick: () => this.navigate(item.id) },
           { separator: true },
           inBin
             ? { label: '还原(E)', icon: 'recent', onClick: () => this.restoreSelection() }
-            : { label: '复制(C)', disabled: true },
-          { label: '删除(D)', icon: 'delete', onClick: () => (inBin ? this.emptyOne(item) : this.deleteSelection()) },
-          { label: '重命名(M)', disabled: true },
+            : { label: '剪切(T)', accel: 'Ctrl+X', disabled: !modifiable, onClick: () => this.copySelection('cut') },
+          inBin
+            ? { label: '剪切(T)', disabled: true }
+            : { label: '复制(C)', accel: 'Ctrl+C', onClick: () => this.copySelection('copy') },
+          { separator: true },
+          inBin
+            ? { label: '删除(D)', icon: 'delete', onClick: () => this.emptyOne(item) }
+            : { label: '删除(D)', icon: 'delete', accel: 'Del', disabled: !modifiable, onClick: () => this.deleteSelection() },
+          inBin
+            ? { label: '重命名(M)', disabled: true }
+            : { label: '重命名(M)', accel: 'F2', disabled: !modifiable, onClick: () => this.renameSelection() },
           { separator: true },
           { label: '属性(R)', onClick: () => this.showProperties(item) },
         ]);
@@ -292,6 +322,125 @@ class Explorer {
       parts.push('我的电脑');
     }
     this.win.setStatus(parts);
+  }
+
+  // ------------------------------------------------------------ 新建 / 复制 / 粘贴 / 重命名
+  canWriteHere() {
+    return ['root', 'drive', 'folder'].includes(this.node.kind) && this.node.id !== 'recycle-bin';
+  }
+
+  createHere(kind) {
+    if (!this.canWriteHere()) {
+      alertBox('这个位置不能新建项目。', '新建', 'warning');
+      return;
+    }
+    const id = kind === 'folder' ? createFolder(this.node.id) : createTextFile(this.node.id);
+    if (!id) return;
+    this.selection = new Set([id]);
+    this.refresh();
+    // 资源管理器新建后直接进入重命名状态，跟 XP 一样
+    this.renameSelection();
+  }
+
+  selectedIds() {
+    return [...this.selection].filter((id) => getNode(id));
+  }
+
+  copySelection(mode = 'copy') {
+    const ids = this.selectedIds();
+    if (!ids.length) return;
+    if (mode === 'cut' && ids.some((id) => !canModifyNode(id))) {
+      alertBox('系统项目不能剪切。', '剪切', 'warning');
+      return;
+    }
+    clipboard = { mode, ids };
+  }
+
+  paste() {
+    if (!this.canWriteHere()) {
+      alertBox('不能粘贴到这个位置。', '粘贴', 'warning');
+      return;
+    }
+    if (!clipboard.ids.length) return;
+    const pasted = [];
+    let error = '';
+    const items = [...clipboard.ids];
+    for (const id of items) {
+      if (!getNode(id)) continue;
+      const res = clipboard.mode === 'cut' ? moveNode(id, this.node.id) : copyNode(id, this.node.id);
+      if (res.ok) pasted.push(res.id || id);
+      else if (!error) error = res.message;
+    }
+    if (clipboard.mode === 'cut') clipboard = { mode: null, ids: [] };
+    if (error) alertBox(error, '粘贴', 'warning');
+    this.selection = new Set(pasted);
+    this.refresh();
+  }
+
+  async renameSelection() {
+    const ids = this.selectedIds();
+    if (ids.length !== 1) {
+      if (!ids.length) alertBox('请先选择要重命名的文件或文件夹。', '重命名', 'info');
+      else alertBox('一次只能重命名一个项目。', '重命名', 'info');
+      return;
+    }
+    const item = getNode(ids[0]);
+    if (!canModifyNode(item.id)) {
+      alertBox('这是系统项目，不能重命名。', '重命名', 'warning');
+      return;
+    }
+    const value = await promptBox('输入新名称：', item.name, '重命名');
+    if (value === null) return;
+    const res = renameNode(item.id, value);
+    if (!res.ok) {
+      alertBox(res.message, '重命名', 'warning');
+      return;
+    }
+    this.selection = new Set([item.id]);
+    this.refresh();
+  }
+
+  invertSelection() {
+    const next = new Set();
+    for (const item of childrenOf(this.node.id)) if (!this.selection.has(item.id)) next.add(item.id);
+    this.selection = next;
+    this.syncSelection();
+    this.updateStatus();
+  }
+
+  handleKey(e) {
+    if (e.target.closest('input, textarea')) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (ctrl && key === 'c') { e.preventDefault(); this.copySelection('copy'); return; }
+    if (ctrl && key === 'x') { e.preventDefault(); this.copySelection('cut'); return; }
+    if (ctrl && key === 'v') { e.preventDefault(); this.paste(); return; }
+    if (ctrl && key === 'a') {
+      e.preventDefault();
+      this.selection = new Set(childrenOf(this.node.id).map((i) => i.id));
+      this.syncSelection(); this.updateStatus();
+      return;
+    }
+    if (e.key === 'F2') { e.preventDefault(); this.renameSelection(); return; }
+    if (e.key === 'F5') { e.preventDefault(); this.refresh(); return; }
+    if (e.key === 'Delete') {
+      if (this.node.kind === 'recycle') {
+        const ids = this.selectedIds();
+        if (ids.length) this.emptyOne(getNode(ids[0]));
+      } else {
+        this.deleteSelection();
+      }
+      return;
+    }
+    if (e.key === 'Enter') {
+      const id = this.selectedIds()[0];
+      if (id) { e.preventDefault(); this.openItem(getNode(id)); }
+      return;
+    }
+    if (e.key === 'Backspace') {
+      const parent = parentIdOf(this.node.id);
+      if (parent) { e.preventDefault(); this.navigate(parent); }
+    }
   }
 
   // ------------------------------------------------------------ 删除 / 回收站
@@ -414,33 +563,43 @@ class Explorer {
 
   // ------------------------------------------------------------ 菜单
   fileMenu() {
+    const ids = this.selectedIds();
+    const writable = this.canWriteHere();
+    const one = ids.length === 1 ? getNode(ids[0]) : null;
     return [
-      { label: '打开(O)', bold: true, onClick: () => { const id = [...this.selection][0]; if (id) this.openItem(getNode(id)); } },
+      { label: '打开(O)', bold: true, disabled: !ids.length, onClick: () => { const id = [...this.selection][0]; if (id) this.openItem(getNode(id)); } },
       { label: '资源管理器(X)', onClick: () => runtime.launch('explorer', { id: this.node.id }) },
       { separator: true },
-      { label: '新建(W)', items: [{ label: '文件夹', icon: 'folderNew', disabled: true }, { label: '文本文档', icon: 'txt', onClick: () => runtime.launch('notepad') }] },
+      { label: '新建(W)', items: [
+        { label: '文件夹', icon: 'folderNew', disabled: !writable, onClick: () => this.createHere('folder') },
+        { label: '文本文档', icon: 'txt', disabled: !writable, onClick: () => this.createHere('txt') },
+      ] },
       { separator: true },
       this.node.kind === 'recycle'
-        ? { label: '还原(E)', accel: 'Ctrl+Z', onClick: () => this.restoreSelection() }
-        : { label: '删除(D)', accel: 'Del', onClick: () => this.deleteSelection() },
+        ? { label: '还原(E)', accel: 'Ctrl+Z', disabled: !ids.length, onClick: () => this.restoreSelection() }
+        : { label: '删除(D)', accel: 'Del', disabled: !ids.length, onClick: () => this.deleteSelection() },
       this.node.kind === 'recycle'
         ? { label: '清空回收站(B)', onClick: () => this.emptyBin() }
-        : { label: '重命名(M)', disabled: true },
+        : { label: '重命名(M)', disabled: !one || !canModifyNode(one.id), onClick: () => this.renameSelection() },
+      { separator: true },
+      { label: '属性(R)', disabled: !one, onClick: () => one && this.showProperties(one) },
       { separator: true },
       { label: '关闭(C)', onClick: () => this.win?.close() },
     ];
   }
 
   editMenu() {
+    const ids = this.selectedIds();
+    const writable = this.canWriteHere();
     return [
       { label: '撤消(U)', disabled: true },
       { separator: true },
-      { label: '剪切(T)', disabled: true },
-      { label: '复制(C)', disabled: true },
-      { label: '粘贴(P)', disabled: true },
+      { label: '剪切(T)', accel: 'Ctrl+X', disabled: !ids.length || ids.some((id) => !canModifyNode(id)), onClick: () => this.copySelection('cut') },
+      { label: '复制(C)', accel: 'Ctrl+C', disabled: !ids.length, onClick: () => this.copySelection('copy') },
+      { label: '粘贴(P)', accel: 'Ctrl+V', disabled: !(writable && clipboard.ids.length), onClick: () => this.paste() },
       { separator: true },
-      { label: '全部选定(A)', onClick: () => { this.selection = new Set(childrenOf(this.node.id).map((i) => i.id)); this.syncSelection(); this.updateStatus(); } },
-      { label: '反向选择(I)', disabled: true },
+      { label: '全部选定(A)', accel: 'Ctrl+A', onClick: () => { this.selection = new Set(childrenOf(this.node.id).map((i) => i.id)); this.syncSelection(); this.updateStatus(); } },
+      { label: '反向选择(I)', onClick: () => this.invertSelection() },
     ];
   }
 

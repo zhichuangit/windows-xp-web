@@ -1,8 +1,8 @@
 // 记事本：一个 textarea + XP 菜单栏，能打开虚拟磁盘里的 .txt。
 import { runtime } from '../shell/runtime.js';
 import { el } from '../shell/dom.js';
-import { getNode, childrenOf } from '../shell/fs.js';
-import { dialog, alertBox } from '../shell/dialog.js';
+import { getNode, childrenOf, createTextFile, setNodeContent } from '../shell/fs.js';
+import { dialog, alertBox, promptBox } from '../shell/dialog.js';
 
 const SAVE_KEY = 'qy-notepad-doc';
 let counter = 0;
@@ -23,6 +23,7 @@ export function open(args = {}) {
   const textarea = el('textarea', { class: 'notepad-area', spellcheck: 'false' });
   const body = el('div', { class: 'xp-window-body' }, textarea);
   let currentName = '无标题';
+  let currentId = null;
   let wrap = false;
 
   const win = runtime.wm.open({
@@ -38,13 +39,14 @@ export function open(args = {}) {
     menubar: [
       {
         label: '文件(F)', items: () => [
-          { label: '新建(N)', accel: 'Ctrl+N', onClick: () => { textarea.value = ''; setTitle('无标题'); } },
+          { label: '新建(N)', accel: 'Ctrl+N', onClick: () => newDoc() },
           {
             label: '打开(O)...', accel: 'Ctrl+O', items: TEXT_FILES().map((file) => ({
               label: file.name, icon: 'txt', onClick: () => loadFile(file),
             })),
           },
           { label: '保存(S)', accel: 'Ctrl+S', onClick: save },
+          { label: '另存为(A)...', onClick: saveAs },
           { separator: true },
           { label: '页面设置(U)...', disabled: true },
           { label: '打印(P)...', disabled: true },
@@ -88,19 +90,54 @@ export function open(args = {}) {
     win.setTitle(`${name} - 记事本`);
   }
 
+  function newDoc() {
+    textarea.value = '';
+    currentId = null;
+    setTitle('无标题');
+  }
+
   function loadFile(file) {
     textarea.value = file.content || '';
+    currentId = file.id || null;
     setTitle(file.name.replace(/\.txt$/i, ''));
   }
 
+  // 保存到虚拟文件系统：已打开/另存过的文档直接覆盖原文件，否则弹「另存为」。
   function save() {
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ name: currentName, text: textarea.value }));
-      setTitle(currentName);
-    } catch {
-      alertBox('保存失败：浏览器存储空间不足。', '记事本', 'error');
+    if (currentId && getNode(currentId)) {
+      if (!setNodeContent(currentId, textarea.value)) {
+        alertBox('保存失败：浏览器存储空间不足。', '记事本', 'error');
+        return false;
+      }
+      return true;
     }
+    return saveAs();
   }
+
+  function saveAs() {
+    const defaultName = `${(currentName || '无标题').replace(/\.txt$/i, '')}.txt`;
+    promptBox('文件名：', defaultName, '另存为').then((name) => {
+      if (name === null) return;
+      const id = createTextFile('my-documents', name || defaultName);
+      if (!id) {
+        alertBox('无法保存到这个位置。', '另存为', 'warning');
+        return;
+      }
+      setNodeContent(id, textarea.value);
+      currentId = id;
+      const saved = getNode(id);
+      setTitle((saved?.name || defaultName).replace(/\.txt$/i, ''));
+    });
+    return true;
+  }
+
+  // 记事本常用快捷键
+  win.el.addEventListener('keydown', (e) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (ctrl && key === 's') { e.preventDefault(); save(); }
+    else if (ctrl && key === 'n') { e.preventDefault(); newDoc(); }
+  });
 
   function insertDate() {
     const d = new Date();
