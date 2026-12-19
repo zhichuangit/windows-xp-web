@@ -191,6 +191,23 @@ function snapSubToMain(key) {
   return true;
 }
 
+// 拖动主窗前按当前几何位置重新确认哪些子窗贴着主窗：
+// 不能只信内存里的 attached——旧版布局存档里 attached 可能为空或缺失，
+// 刷新后子窗明明贴着主窗却没登记，主窗一拖它们就原地不动、直接分家。
+function refreshAttachedToMain() {
+  const m = posOf('main');
+  if (!m) return;
+  for (const k of WINDOW_KEYS) {
+    const w = wins[k];
+    if (!w) continue;
+    if (w.el.style.display === 'none') continue;
+    const s = posOf(k);
+    if (!s) continue;
+    if (snapToRects(s.x, s.y, s.w, s.h, [m]).hit) attached.add(k);
+    else attached.delete(k);
+  }
+}
+
 function moveWindow(key, x, y) {
   const w = wins[key];
   if (!w) return;
@@ -201,6 +218,8 @@ function moveWindow(key, x, y) {
   const nx = Math.min(Math.max(x, -ww + keepX), a.w - keepX);
   const ny = Math.min(Math.max(y, 0), Math.max(0, a.h - 24));
   if (key === 'main') {
+    // 主窗开始/继续拖动前，按实际相邻关系补登记贴着主窗的子窗，避免旧布局存档导致子窗掉队。
+    refreshAttachedToMain();
     const cur = posOf('main');
     const dx = nx - cur.x;
     const dy = ny - cur.y;
