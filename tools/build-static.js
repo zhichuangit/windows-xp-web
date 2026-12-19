@@ -103,4 +103,6 @@ function buildMusic() {
 
 buildSkins();
 buildMusic();
+// GitHub Pages 默认会跑 Jekyll，禁止它处理静态站点（避免忽略下划线开头的文件/目录）
+fs.writeFileSync(path.join(OUT_DIR, '.nojekyll'), '');
 console.log(`[static] 完成，静态站点目录：${OUT_DIR}`);
