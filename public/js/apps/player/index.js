@@ -604,7 +604,10 @@ export async function open(args = {}) {
     onMinimize: () => win?.minimize(),
     onSkinChange: (size) => fit(size),
     syncPanels: () => syncPanels(),
-    onLayoutReset: () => resetWindowLayout(),
+    // 仅用户主动换肤/恢复默认布局时才重置外壳窗口。
+    // 启动时 engine.init() 里的 setSkin() 也会触发这个回调，那时不能清掉刚读出来的布局存档，
+    // 否则刷新后只恢复主窗，子窗会被打回初始位置，拖动主窗就会“分家”。
+    onLayoutReset: () => { if (inited) resetWindowLayout(); },
     setOnTop: (on) => {
       if (!win) return;
       offTopFocus?.();
