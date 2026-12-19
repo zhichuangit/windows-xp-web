@@ -9,11 +9,9 @@ skins/
 # 纯静态构建产物：由 npm run prepare:static 复制生成，不入库
 public/skins/
 public/music/
-public/online-music/
 public/.nojekyll
 
-# 在线音乐源目录：由 tools/import-online-music.js 从本地歌曲转码生成，体积大不入库
-online-music/
+# 在线音乐仓源目录（music-store-XXXX）体积大且独立发布，不放入主站仓库
 
 # 开发过程截图（审计留档），不随代码入库
 .audit-shots/

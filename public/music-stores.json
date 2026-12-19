@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-19T07:24:38.363Z",
+  "totalTracks": 5727,
+  "stores": [
+    {
+      "id": "hk-male",
+      "name": "香港男声·经典金曲",
+      "group": "香港 · 男声",
+      "description": "港台怀旧经典 · 香港男歌手",
+      "repo": "music-store-0001",
+      "trackCount": 1222,
+      "baseUrl": "https://zhichuangit.github.io/music-store-0001/",
+      "manifest": "https://zhichuangit.github.io/music-store-0001/catalog.json",
+      "enabled": true
+    },
+    {
+      "id": "hk-female",
+      "name": "香港女声·经典金曲",
+      "group": "香港 · 女声",
+      "description": "港台怀旧经典 · 香港女歌手",
+      "repo": "music-store-0002",
+      "trackCount": 1037,
+      "baseUrl": "https://zhichuangit.github.io/music-store-0002/",
+      "manifest": "https://zhichuangit.github.io/music-store-0002/catalog.json",
+      "enabled": true
+    },
+    {
+      "id": "hk-group",
+      "name": "港乐组合·对唱金曲",
+      "group": "香港 · 组合 / 对唱",
+      "description": "港台怀旧经典 · 香港组合与对唱",
+      "repo": "music-store-0003",
+      "trackCount": 398,
+      "baseUrl": "https://zhichuangit.github.io/music-store-0003/",
+      "manifest": "https://zhichuangit.github.io/music-store-0003/catalog.json",
+      "enabled": true
+    },
+    {
+      "id": "tw-male",
+      "name": "宝岛男声·经典金曲",
+      "group": "台湾 · 男声",
+      "description": "港台怀旧经典 · 台湾男歌手",
+      "repo": "music-store-0004",
+      "trackCount": 1233,
+      "baseUrl": "https://zhichuangit.github.io/music-store-0004/",
+      "manifest": "https://zhichuangit.github.io/music-store-0004/catalog.json",
+      "enabled": true
+    },
+    {
+      "id": "tw-female",
+      "name": "宝岛女声·经典金曲",
+      "group": "台湾 · 女声",
+      "description": "港台怀旧经典 · 台湾女歌手",
+      "repo": "music-store-0005",
+      "trackCount": 1267,
+      "baseUrl": "https://zhichuangit.github.io/music-store-0005/",
+      "manifest": "https://zhichuangit.github.io/music-store-0005/catalog.json",
+      "enabled": true
+    },
+    {
+      "id": "tw-group",
+      "name": "宝岛组合·对唱金曲",
+      "group": "台湾 · 组合 / 对唱",
+      "description": "港台怀旧经典 · 台湾组合与对唱",
+      "repo": "music-store-0006",
+      "trackCount": 570,
+      "baseUrl": "https://zhichuangit.github.io/music-store-0006/",
+      "manifest": "https://zhichuangit.github.io/music-store-0006/catalog.json",
+      "enabled": true
+    }
+  ]
+}

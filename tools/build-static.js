@@ -23,7 +23,6 @@ function pickSource(envName, folder) {
 
 const SKIN_DIR = pickSource('QY_SKIN_DIR', 'skins');
 const MUSIC_DIR = pickSource('QY_MUSIC_DIR', 'music');
-const ONLINE_DIR = pickSource('QY_ONLINE_DIR', 'online-music');
 
 function cleanDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -102,24 +101,8 @@ function buildMusic() {
   console.log(`[static] 曲库：${tracks.length} 首`);
 }
 
-function buildOnlineMusic() {
-  const outDir = path.join(OUT_DIR, 'online-music');
-  cleanDir(outDir);
-  const indexPath = path.join(ONLINE_DIR, 'index.json');
-  if (!fs.existsSync(indexPath)) {
-    console.log('[static] 在线音乐：未找到 online-music/index.json，跳过（先运行 node tools/import-online-music.js）');
-    return;
-  }
-  let catalog;
-  try { catalog = JSON.parse(fs.readFileSync(indexPath, 'utf8')); } catch { catalog = {}; }
-  // 在线曲库已经由导入脚本转码完成，这里原样复制音频与歌单索引，不再重新压缩。
-  fs.cpSync(ONLINE_DIR, outDir, { recursive: true });
-  console.log(`[static] 在线音乐：${catalog.trackCount || 0} 首，${(catalog.playlists || []).length} 个歌单`);
-}
-
 buildSkins();
 buildMusic();
-buildOnlineMusic();
 // GitHub Pages 默认会跑 Jekyll，禁止它处理静态站点（避免忽略下划线开头的文件/目录）
 fs.writeFileSync(path.join(OUT_DIR, '.nojekyll'), '');
 console.log(`[static] 完成，静态站点目录：${OUT_DIR}`);

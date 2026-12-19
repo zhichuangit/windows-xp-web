@@ -27,7 +27,7 @@ npm start                     # 或直接 node tools/serve-static.js
 
 - 端口默认 5180，可用 `PORT=8080` 覆盖。
 - 皮肤源目录默认 `skins/`，音乐源目录默认 `music/`，构建时也可用 `QY_SKIN_DIR` / `QY_MUSIC_DIR` 指向别处（例如直接指向 `../skin`）；构建产物默认写入 `public/skins`、`public/music`，已加入 `.gitignore`。
-- **在线音乐**：`音乐窗` 页签展示独立在线曲库与歌单，与 `本地管理` 的本地音乐完全分开（独立队列，不写入本地曲库）。在线曲库由 `node tools/import-online-music.js` 从本地 `H:\2000首歌` 的华语区块筛选歌名含中文的曲目，转码为 48kHz 双声道 Opus（`.ogg`，20kbps VBR），输出到 `online-music/`（不入库，构建时原样复制进 `public/online-music/`）；可用 `QY_ONLINE_SRC`、`QY_ONLINE_OUT`、`QY_ONLINE_DIR` 覆盖源/输出目录。
+- **在线音乐仓**：`音乐窗` 页签展示独立在线曲库与歌单，与 `本地管理` 的本地音乐、以及桌面播放器的「默认播放列表」完全分开（独立队列，不写入本地曲库，也不混入播放列表窗）。主站只保存注册表 `public/music-stores.json`，按分类指向多个纯静态仓库 `music-store-0001` ~ `music-store-0006`（`https://zhichuangit.github.io/music-store-XXXX/`），每个仓库含 `catalog.json` 与 `audio/v1/*.ogg`；音频统一为 48kHz 双声道 Opus（`.ogg`，20kbps VBR）。曲目由 `node tools/build-music-stores.js` 从 `E:\music-store-originals\raw` 的原始 MP3 转码生成，**原始 MP3 始终保留**。
 - 想直接落到某套皮肤：`http://localhost:5180/?skin=_Classic`（只影响播放器首个皮肤，之后仍按上次选择记忆）。
 - 增删 `.skn` 或歌曲后重新执行 `npm run prepare:static` 即可刷新索引，不再有运行时的扫描/重载接口。
 - 浏览器要求：支持 `DecompressionStream` 的现代浏览器（Chrome 80+ / Edge 80+ / Firefox 113+ / Safari 16.4+）。
@@ -38,16 +38,15 @@ npm start                     # 或直接 node tools/serve-static.js
 ```
 windows-xp-web/
 ├── tools/
-│   ├── build-static.js      静态构建：复制 .skn/本地曲库/在线曲库，生成 skins、music、online-music 索引
-│   ├── import-online-music.js 从本地源目录筛选华语歌曲、压缩为 Opus 并生成在线歌单索引
+│   ├── build-static.js      静态构建：复制 .skn/本地曲库，生成 skins、music 索引
+│   ├── build-music-stores.js 原始 MP3 转码为 Opus，按分类生成 6 个 music-store 仓库与主站注册表
 │   └── serve-static.js      本地预览用的零依赖静态服务器（支持音频 Range）
 ├── skins/                   皮肤源目录（143 套 .skn，不入库）
-├── music/                   本地曲库源目录（不入库）
-├── online-music/            在线曲库源目录（转码产物，不入库）
+├── music/                   本地默认播放列表曲库源目录（不入库）
 ├── public/
 │   ├── skins/               构建产物：.skn、index.json（不入库）
 │   ├── music/               构建产物：本地音频、歌词、index.json（不入库）
-│   ├── online-music/        构建产物：在线 Opus 音频、index.json（不入库）
+│   ├── music-stores.json    在线音乐仓注册表（指向各 music-store-XXXX GitHub Pages 仓库）
 │   ├── index.html           XP 桌面骨架：桌面 / 窗口层 / 任务栏 / 菜单层 / 对话框层
 │   ├── css/
 │   │   ├── xp.css           Luna 蓝主题外壳：窗口、标题栏、任务栏、开始菜单、菜单、对话框
@@ -145,9 +144,16 @@ pwsh -File tools/import-icons.ps1 -Source <图标目录>
 | `/skins/index.json` | 皮肤列表（构建时只扫文件名生成：id、file、`.skn` 相对地址；名称/作者由前端按需从皮肤包读取） |
 | `/skins/<file>.skn` | 原始皮肤包，浏览器用 `skn-parser.js` 现场解压解析（zip store/deflate、GBK/UTF-8 XML、BMP/ICO/PNG 解码、键色抠透明） |
 | `/skins/<file>.skn.xml` | 可选的窗口清单（7 套皮肤有），解析时按需 `fetch` |
-| `/music/index.json`、`/music/*` | 静态曲库索引与音频/歌词文件，音频由静态主机按 Range 提供 |
+| `/music/index.json`、`/music/*` | 桌面播放器「默认播放列表」的静态本地曲库（与音乐窗在线音乐完全分开） |
+| `/music-stores.json` | 在线音乐仓注册表：列出 6 个 `music-store-XXXX` GitHub Pages 仓库地址与显示名称，音乐窗按需读取各仓 `catalog.json` |
 
 `tools/build-static.js` 只做文件复制和文件名扫描，不依赖任何后端代码；页面运行时不请求任何 `/api/` 或 `/media/`。打开皮肤菜单时，前端按当前页异步读取每套 `.skn` 里的 `Skin.xml` 补全名称与作者，避免构建期解析。
+
+### 在线音乐仓（music-store-XXXX）
+
+- `music-store-0001` 香港男声、`0002` 香港女声、`0003` 港乐组合/对唱、`0004` 宝岛男声、`0005` 宝岛女声、`0006` 宝岛组合/对唱；每个仓库都是可独立访问的纯静态站点，包含 `index.html`、`catalog.json` 与 `audio/v1/*.ogg`（48kHz 双声道 Opus 20kbps VBR，平均约 0.6MB/首）。
+- `node tools/build-music-stores.js` 读取 `E:\music-store-originals\songs.json`、`work-dl\done.json` 与 `raw\*.mp3`，转码到 `E:\music-stores\music-store-XXXX\`，同时更新主站 `public/music-stores.json`；原始 MP3 不删除。可加 `--workers 6`、`--force`、`--limit N`。
+- 主站与各音乐仓同属 `zhichuangit.github.io` 同源，`fetch` 与 `<audio>` 跨路径调用不存在跨域问题；单个仓库保持在 1GB 以下。
 
 **关键约束：皮肤包不会解压落盘。** 浏览器在内存里流式解压、解码位图和生成 `ImageBitmap`，切肤后随模型一起释放；磁盘上的 `.skn` 从头到尾保持原样。皮肤卡片预览图在 `public/img/skins/` 也有一份展示用静态图，桌面图标在 `public/icons/xp/`。
 

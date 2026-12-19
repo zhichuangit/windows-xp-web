@@ -225,7 +225,7 @@ export class BrowserView {
 <div class="pb-view pb-online${dark ? ' pb-dark' : ''}">
   <div class="pb-online-body">
     <aside class="pb-ol-side">
-      <div class="pb-ol-head">在线歌单</div>
+      <div class="pb-ol-head">在线音乐仓</div>
       <div class="pb-ol-list pb-scroll" data-role="playlists"></div>
     </aside>
     <section class="pb-ol-main">
@@ -418,12 +418,15 @@ export class BrowserView {
     // 在线音乐
     if (!eng.onlineCatalog) {
       if (this.onlineError) {
-        return `<div class="pb-empty">在线曲库加载失败（${esc(this.onlineError)}）。请确认 online-music/index.json 已生成，刷新后可重试。</div>`;
+        return `<div class="pb-empty">在线音乐仓加载失败（${esc(this.onlineError)}）。请确认 music-stores.json 与各音乐仓 catalog.json 可访问，刷新后可重试。</div>`;
       }
-      return '<div class="pb-empty">正在加载在线曲库…</div>';
+      return '<div class="pb-empty">正在加载在线音乐仓…</div>';
     }
     const pl = this.selectedOnlinePlaylist();
-    if (!pl) return '<div class="pb-empty">在线曲库里还没有歌单。</div>';
+    if (!pl) {
+      const detail = (eng.onlineCatalog.errors || []).map((e) => e.message).join('；');
+      return `<div class="pb-empty">在线音乐仓里还没有歌曲${detail ? '（' + esc(detail) + '）' : ''}。</div>`;
+    }
     const rows = this.filteredOnline();
     if (!rows.length) return `<div class="pb-empty">${pl.tracks.length ? '没有找到匹配的歌曲' : '这个歌单还没有歌曲'}</div>`;
     const activeQueue = eng.playSource === 'online' && eng.onlineQueueId === pl.id;

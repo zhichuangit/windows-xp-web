@@ -1255,8 +1255,8 @@ export class Renderer {
     const selectText = colors.selText ? rgba(colors.selText) : highlight;
     const accent = rgba(skin.palette.accent);
 
-    const tracks = app.queue || app.tracks || [];
-    const onlineQueue = app.playSource === 'online';
+    // 播放列表窗只展示默认播放列表（本地 tracks），不随音乐窗的在线播放队列切换。
+    const tracks = app.tracks || [];
     const scrollGeo = this.playlistScrollbar(skin, layout, panel, body, tracks.length, rowH, gridCount);
     const rowsVisible = gridCount;
     app.listRows = rowsVisible;
@@ -1302,8 +1302,8 @@ export class Renderer {
       // 右边界按 tracksBody.Width - 8 - 滚动条宽，好让滚动条箭头不被行盖住。
       const h = rowHeightAt(row);
       const rowRect = { x: body.x + 2, y, w: Math.max(20, body.w - 8 - scrollGeo.width), h };
-      const isCurrent = index === app.state.currentIndex;
-      const isSelected = !onlineQueue && app.selection.has(index);
+      const isCurrent = app.playSource === 'local' && index === app.state.currentIndex;
+      const isSelected = app.selection.has(index);
       const isHover = app.pointer.hoverRow === index;
       // 没有选中行素材（143 套里 30 套声明了图名但包里没图）时不能借别的图，
       // 也不能什么都不画，退回主题色淡底。
