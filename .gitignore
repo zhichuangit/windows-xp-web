@@ -9,6 +9,7 @@ skins/
 # 纯静态构建产物：由 npm run prepare:static 复制生成，不入库
 public/skins/
 public/music/
+public/.nojekyll
 
 # 开发过程截图（审计留档），不随代码入库
 .audit-shots/
