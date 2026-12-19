@@ -35,7 +35,57 @@ const tree = {
 
   'program-files': node({
     id: 'program-files', name: 'Program Files', icon: 'folder', kind: 'folder',
-    children: ['qy-dir', 'ie-dir', 'wmp-dir', 'games-dir', 'oe-dir', 'msn-dir', 'mm-dir'],
+    children: ['qy-dir', 'tencent-dir', 'dnf-dir', 'cf-dir', 'ie-dir', 'wmp-dir', 'games-dir', 'oe-dir', 'msn-dir', 'mm-dir'],
+  }),
+  'cf-dir': node({
+    id: 'cf-dir', name: '穿越火线', icon: 'folder', kind: 'folder', children: ['cf-exe', 'cf-readme'],
+  }),
+  'cf-exe': node({
+    id: 'cf-exe', name: 'crossfire.exe', icon: 'cf', kind: 'app', app: 'cf', size: 512 * 1024 * 1024,
+  }),
+  'cf-readme': node({
+    id: 'cf-readme', name: '版本说明.txt', icon: 'txt', kind: 'file', ext: 'txt',
+    content: '穿越火线 V0.2.0（致敬复刻）\n\n' +
+      '登录器（选大区）→ 大厅 / 个人仓库（换武器、卸防具）→ 房间列表（三套背包、聊天、准备）→ 载入 → 运输船战斗 → 战绩结算。\n\n' +
+      '· 鼠标左键 开火，R 换弹；头盔命中算爆头（+150 分），身体命中 +100 分\n' +
+      '· 潜伏者 vs 保卫者，先击杀 20 人获胜，单局 90 秒\n' +
+      '· 被 BOT 打空血会阵亡，1.8 秒后自动复活，死亡计入战绩\n' +
+      '· 背景、武器、士兵立绘均为原创 AI 生成，枪声/音效 WebAudio 合成\n',
+  }),
+  'dnf-dir': node({
+    id: 'dnf-dir', name: '地下城与勇士', icon: 'folder', kind: 'folder', children: ['dnf-exe', 'dnf-readme'],
+  }),
+  'dnf-exe': node({
+    id: 'dnf-exe', name: 'DNF.exe', icon: 'dnf', kind: 'app', app: 'dnf', size: 1.86 * 1024 * 1024 * 1024,
+  }),
+  'dnf-readme': node({
+    id: 'dnf-readme', name: '版本说明.txt', icon: 'txt', kind: 'file', ext: 'txt',
+    content: '地下城与勇士（致敬复刻）\n\n' +
+      '选择角色 → 载入 → 赛丽亚旅馆 → 格兰之森 → 洛兰（横版战斗）→ 翻牌 → 评分结算。\n\n' +
+      '· 方向键 / WASD 移动，X / J / 鼠标左键 普通攻击，C 崩山击（耗 16 MP，冷却 4 秒）\n' +
+      '· 清掉 10 只哥布林后通关，翻开一张卡片查看奖励\n' +
+      '· 结算按血量和通关时间给 S / SS / SSS 评分\n' +
+      '· 在赛丽亚旅馆点「赛丽亚」可以对话，点左侧「格兰之森」出门\n' +
+      '· 背景与立绘均为原创 AI 生成，界面与音效由代码绘制/合成\n',
+  }),
+  'tencent-dir': node({
+    id: 'tencent-dir', name: 'Tencent', icon: 'folder', kind: 'folder', children: ['qq2008-dir'],
+  }),
+  'qq2008-dir': node({
+    id: 'qq2008-dir', name: 'QQ2008', icon: 'folder', kind: 'folder', children: ['qq2008-exe', 'qq2008-readme'],
+  }),
+  'qq2008-exe': node({
+    id: 'qq2008-exe', name: 'QQ.exe', icon: 'qq2008', kind: 'app', app: 'qq2008', size: 21.4 * 1024 * 1024,
+  }),
+  'qq2008-readme': node({
+    id: 'qq2008-readme', name: '版本说明.txt', icon: 'txt', kind: 'file', ext: 'txt',
+    content: 'QQ2008 正式版（致敬复刻）\n\n' +
+      '登录窗 → 正在登录 → 主面板 → 聊天窗口，全部在浏览器里重画了一遍。\n\n' +
+      '· 默认帐号 88888888，密码随便填\n' +
+      '· 主面板双击好友开聊天，对方会自己回你\n' +
+      '· 关掉主面板只是最小化到右下角托盘，点小企鹅回来\n' +
+      '· 右下角企鹅或主面板上点右键可以切状态（在线/忙碌/离开/隐身…）\n' +
+      '· 忙碌、离开时有人找你，会自动回复一句\n',
   }),
   'oe-dir': node({
     id: 'oe-dir', name: 'Outlook Express', icon: 'folder', kind: 'folder', children: ['msimn-exe'],

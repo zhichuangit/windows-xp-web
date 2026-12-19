@@ -1,0 +1,30 @@
+'use strict';
+const { spawn } = require('child_process');
+const fs = require('fs'); const path = require('path');
+const CHROME = process.env.CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const BASE = 'http://127.0.0.1:5180';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  fs.mkdirSync(path.join(__dirname, '..', '.audit-shots'), { recursive: true });
+  const profile = path.join(process.env.TEMP || '/tmp', 'icon-cdp-' + Date.now());
+  const chrome = spawn(CHROME, ['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--mute-audio','--window-size=1280,900','--user-data-dir=' + profile,'--remote-debugging-pipe','--force-device-scale-factor=2'], { stdio: ['ignore','pipe','pipe','pipe','pipe'] });
+  let seq = 0; const pending = new Map(); let buf = ''; let sid = null;
+  chrome.stdio[4].on('data', (d) => { buf += String(d); let i; while ((i = buf.indexOf('\0')) >= 0) { const c = buf.slice(0,i); buf = buf.slice(i+1); if (!c) continue; let m; try { m = JSON.parse(c); } catch { continue; } if (m.id && pending.has(m.id)) { const { resolve, reject, method } = pending.get(m.id); pending.delete(m.id); if (m.error) reject(new Error(method + ' ' + JSON.stringify(m.error))); else resolve(m.result); } } });
+  const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject, method }); const p = { id, method, params }; if (sid) p.sessionId = sid; chrome.stdio[3].write(JSON.stringify(p) + '\0'); setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('timeout ' + method)); } }, 30000); });
+  await sleep(1200);
+  const created = await send('Target.createTarget', { url: 'about:blank' });
+  sid = (await send('Target.attachToTarget', { targetId: created.targetId, flatten: true })).sessionId;
+  await send('Runtime.enable'); await send('Page.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 2, mobile: false });
+  const evaluate = async (expr) => { const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) return { __error: r.exceptionDetails.exception ? r.exceptionDetails.exception.description : r.exceptionDetails.text }; return r.result.value; };
+  const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(__dirname, '..', '.audit-shots', name + '.png'), Buffer.from(r.data, 'base64')); };
+  await send('Page.navigate', { url: BASE + '/?debug=1' });
+  await sleep(3500);
+  console.log(JSON.stringify(await evaluate(`return [...document.querySelectorAll('.desk-icon')].map(e => ({ label: e.querySelector('.label')?.textContent, src: e.querySelector('img')?.getAttribute('src'), ok: e.querySelector('img')?.naturalWidth }));`)));
+  await shot('icons-desktop');
+  // open player check title
+  await evaluate(`window.__xp.launch('player'); for (let i=0;i<40;i++){ if (document.querySelector('.tt-window,[class*=tt-]')) break; await sleep(100); }`);
+  await sleep(1200);
+  console.log(JSON.stringify(await evaluate(`return [...document.querySelectorAll('.xp-window .titlebar, .xp-window .win-title, .xp-window')].slice(0,6).map(e => (e.textContent||'').trim().slice(0,60));`)));
+  await shot('icons-desktop-player');
+  chrome.kill(); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

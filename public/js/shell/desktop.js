@@ -11,8 +11,11 @@ const ITEMS = [
   { id: 'my-documents', label: '我的文档', icon: 'myDocuments', app: 'explorer', args: { id: 'my-documents' } },
   { id: 'my-music', label: '我的音乐', icon: 'myMusic', app: 'explorer', args: { id: 'my-music' } },
   { id: 'my-network', label: '我的网络位置', icon: 'myNetwork', app: 'mynetwork' },
-  { id: 'player', label: 'windows-xp-web', icon: 'ttplayer', app: 'player' },
+  { id: 'player', label: '千千静听', icon: 'ttplayer', app: 'player' },
   { id: 'ie', label: 'Internet Explorer', icon: 'ie', app: 'ie' },
+  { id: 'qq2008', label: 'QQ2008', icon: 'qq2008', app: 'qq2008' },
+  { id: 'dnf', label: '地下城与勇士', icon: 'dnf', app: 'dnf' },
+  { id: 'cf', label: '穿越火线', icon: 'cf', app: 'cf' },
   { id: 'outlook', label: 'Outlook Express', icon: 'outlook', app: 'outlook' },
   { id: 'minesweeper', label: '扫雷', icon: 'minesweeper', app: 'minesweeper' },
   { id: 'control-panel', label: '控制面板', icon: 'controlPanel', app: 'controlpanel' },
@@ -55,7 +58,8 @@ export class Desktop {
     for (const item of ITEMS) {
       const isBin = item.id === 'recycle-bin';
       const icon = isBin ? (trashCount ? 'recycleFull' : 'recycleEmpty') : item.icon;
-      const label = isBin && trashCount ? `回收站 (${trashCount})` : item.label;
+      // 标签固定显示「回收站」，不在名字后面追加条目数（只切换满/空图标）
+      const label = item.label;
       const node = el('div', { class: 'desk-icon', dataset: { id: item.id }, title: label },
         iconImg(icon, 32), el('span', { class: 'label', text: label }));
       node.addEventListener('pointerdown', (e) => {

@@ -48,12 +48,10 @@ async function boot() {
 
   await loadMusicLibrary();
 
-  // 首次进入：把播放器摆到右侧，并给一条气球提示
+  // 首次进入：播放器自己按「主窗 + 播放列表 + 歌词秀 + 均衡器」整组居中摆好（见 apps/player/index.js），
+  // 这里只给一条气球提示；以前这里只挪主窗口，拆成多窗口后会把子窗口留在原地。
   const win = await launch('player');
   if (win) {
-    const area = runtime.wm.workArea();
-    const w = win.bounds.w;
-    win.setBounds({ x: Math.max(16, area.w - w - 40), y: 48 });
     balloon('欢迎回来', '桌面图标双击就能打开。播放器面板上点右键可以换皮肤。', 7000);
   }
 

@@ -67,8 +67,8 @@ export class PlayerEngine {
       wide: null,
       blur: null,
       showList: true,
-      // 千千静听默认只开主窗口 + 播放列表 + 歌词，均衡器是手动打开的
-      showEq: false,
+      // 千千静听原版首次打开是 2×2 四窗齐全（主窗口 + 播放列表 + 歌词秀 + 均衡器）
+      showEq: true,
       showLyric: true,
       compact: false,
       playing: false,
@@ -92,6 +92,10 @@ export class PlayerEngine {
     this.lyricCache = new Map();
     this.positions = {};
     this.panels = {};
+    // 拆分窗口：每个面板（主窗 / 歌词秀 / 播放列表 / 均衡器）各占一个外壳窗口和一块画布，
+    // targets[key] = { key, canvas, stage, renderer, view }，pointer 事件用 this.cur 区分来源。
+    this.targets = {};
+    this.cur = null;
     // 被用户手动拖过的窗口不再参与「竖排自动重排」，否则每帧都会把拖走的窗口拽回来
     this.detached = new Set();
     // 视口就是浏览器窗口：画布铺满 stage，view 只是「窗口坐标 → 屏幕」的取景框。
@@ -194,14 +198,15 @@ export class PlayerEngine {
     document.body.append(this.filePicker);
 
     this.measureStage();
-    this.renderer = new Renderer(this.canvas, this);
+    this.attachTarget('main', this.canvas, this.stage);
+    this.renderer = this.targets.main.renderer;
     this.settings = loadSettings();
     const savedServerTracks = Array.isArray(this.settings.serverTracks) ? this.settings.serverTracks.slice() : [];
     const savedMode = Number(this.settings.playMode);
     Object.assign(this.state, {
       zoom: clamp(Number(this.settings.zoom) || 1, 0.5, 2),
       showList: this.settings.showList !== false,
-      showEq: this.settings.showEq === true,
+      showEq: this.settings.showEq !== false,
       showLyric: this.settings.showLyric !== false,
       compact: !!this.settings.compact,
       visualMode: this.settings.visualMode != null ? this.settings.visualMode : null,
@@ -306,26 +311,28 @@ export class PlayerEngine {
     this.opts.setOnTop(!!this.state.onTop);
   }
 
+  // 主窗口尺寸：只装播放器面板自己（拆分后别的面板各有各的窗口）
   preferredSize() {
     this.computeView();
-    const b = this.contentBounds();
-    if (!b) return null;
+    let panel = this.state.compact ? this.panels.mini : this.panels.player;
+    if (!panel) return null;
+    if (this.state.compact && !this.skin?.layout('mini')) {
+      const ps = this.nativeSize('player');
+      if (ps) panel = { w: ps.w, h: ps.h };
+    }
     const zoom = this.state.zoom || 1;
-    // 无外壳时皮肤就是整个窗口，多给 44px 会变成窗口底部一条空白
-    const padW = this.opts.frameless ? 0 : 8;
-    const padH = this.opts.frameless ? 0 : 44;
     return {
-      w: Math.ceil((b.x1 - b.x0) * zoom) + padW,
-      h: Math.ceil((b.y1 - b.y0) * zoom) + padH,
+      w: Math.max(40, Math.ceil(panel.w * zoom)),
+      h: Math.max(16, Math.ceil(panel.h * zoom)),
     };
   }
 
-  // 面板显隐一变，窗口就该跟着长/缩：以前只有换皮和迷你切换会重新量，
-  // 打开均衡器后下面两块被挤出窗口（画布裁掉），得手动缩窗口才看得见。
+  // 面板显隐 / 缩放一变：主窗口尺寸 + 子窗口增删都交给外壳同步
   refit() {
     this.releaseCamera();
     const size = this.preferredSize();
     this.opts.onSkinChange?.(size);
+    this.opts.syncPanels?.();
     return size;
   }
 
@@ -378,7 +385,7 @@ export class PlayerEngine {
   notifyTitle() {
     const track = this.tracks[this.state.currentIndex];
     // 窗口标题只报「程序名 - 曲名」，不把「艺术家 - 曲名」整串再叠一遍。
-    this.onTitle?.(track ? `windows-xp-web - ${track.title}` : 'windows-xp-web');
+    this.onTitle?.(track ? `千千静听 - ${track.title}` : '千千静听');
   }
 
   // 系统级媒体控制（蓝牙耳机、键盘多媒体键、锁屏控件）走 MediaSession；
@@ -399,7 +406,7 @@ export class PlayerEngine {
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title: track.title || '未知曲目',
         artist: track.artist || '未知艺术家',
-        album: track.album || 'windows-xp-web',
+        album: track.album || '千千静听',
         artwork,
       });
     } catch { /* 浏览器不支持 MediaMetadata 时忽略 */ }
@@ -470,9 +477,8 @@ export class PlayerEngine {
       if (!restoring) this.applyManifestVisibility();
       // 开机沿用上次皮肤时不报一遍，免得每次打开都闪一条提示
       if (!quiet) this.showToast(`皮肤：${skin.name}`);
-      // 换皮肤后面板尺寸会变，通知外壳把窗口调到刚好装下
-      this.computeView();
-      this.opts.onSkinChange?.(this.preferredSize());
+      // 换皮肤后面板尺寸会变，通知外壳把主窗口和子窗口都重新对齐
+      this.refit();
     } catch (err) {
       if (token !== this._skinToken) return;
       this.showToast('皮肤加载失败：' + (err && err.message ? err.message : err));
@@ -490,9 +496,7 @@ export class PlayerEngine {
     }
     this.state.compact = next;
     this.persist();
-    this.releaseCamera();
-    this.computeView();
-    this.opts.onSkinChange?.(this.preferredSize());
+    this.refit();
   }
 
   // .skn.xml 里的 EqualizerVisible / PlayListVisible / LyricVisible 之前一直没人消费，
@@ -605,7 +609,8 @@ export class PlayerEngine {
     if (!Number.isFinite(minX)) { minX = 0; minY = 0; }
     for (const p of Object.values(pos)) { p.x -= minX; p.y -= minY; }
     this.positions = pos;
-    this.applySavedLayout();
+    // 拆分窗口后「摆位」由外壳的各个窗口自己记：换肤 / 恢复默认布局时让外壳把窗口归位
+    this.opts.onLayoutReset?.();
   }
 
   // 用户拖出来的摆位按皮肤记下来（只记相对播放器的偏移，尺寸永远取皮肤配置），
@@ -662,96 +667,114 @@ export class PlayerEngine {
     return this.stageSize;
   }
 
-  // 所有可见窗口的包围盒，只用来决定「把取景框摆在哪」，不再决定画布多大。
-  contentBounds() {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const [key, p] of Object.entries(this.panels)) {
-      if (this.state.compact && key !== 'mini') continue;
-      if (!this.state.compact && (key === 'playlist' && !this.state.showList)) continue;
-      if (!this.state.compact && (key === 'eq' && !this.state.showEq)) continue;
-      if (!this.state.compact && (key === 'lyric' && !this.state.showLyric)) continue;
-      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
-      x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h);
-    }
-    if (!Number.isFinite(x0)) return null;
-    return { x0, y0, x1, y1 };
+  // ------------------------------------------------------------ 拆分窗口目标
+  // 每块面板一个 target：自己的画布、自己的取景框、自己的热区表。
+  // 主窗口画 player（或迷你条），歌词秀 / 播放列表 / 均衡器各是一个独立的外壳窗口。
+  attachTarget(key, canvas, stage) {
+    if (!canvas || !stage) return null;
+    if (this.targets[key]) this.detachTarget(key);
+    const t = { key, canvas, stage, view: { x0: 0, y0: 0, w: 1, h: 1 } };
+    t.renderer = new Renderer(canvas, this);
+    t.renderer.only = key;
+    this.targets[key] = t;
+    if (!this.cur) this.cur = t;
+    // 每块画布各自注册一套指针事件：拖动子窗口时不能把主窗的命中表当成自己的
+    this.listen(canvas, 'pointerdown', (e) => { this.cur = t; this.onPointerDown(e); });
+    this.listen(canvas, 'pointermove', (e) => { this.cur = t; this.onPointerMove(e); });
+    this.listen(window, 'pointerup', (e) => { if (this.cur === t) this.onPointerUp(e); });
+    this.listen(window, 'pointercancel', () => { if (this.cur === t) this.onPointerCancel(); });
+    this.listen(canvas, 'pointerleave', () => { this.pointer.hoverTag = null; this.pointer.hoverRow = null; });
+    this.listen(canvas, 'wheel', (e) => { this.cur = t; this.onWheel(e); }, { passive: false });
+    this.listen(canvas, 'dblclick', (e) => { this.cur = t; this.onDoubleClick(e); });
+    this.listen(canvas, 'contextmenu', (e) => { this.cur = t; this.onContextMenu(e); });
+    return t;
   }
 
-  // 画布永远铺满 stage，view 是取景框（窗口坐标 → 屏幕坐标的偏移）。
-  // 注意：取景框不能跟着窗口包围盒每帧重算，否则拖一个窗口时画布跟着变大变小、
-  // 重定位，屏幕上的其他窗口会一起漂——这就是「所有窗体都跟着动」的来源。
+  detachTarget(key) {
+    const t = this.targets[key];
+    if (!t) return;
+    delete this.targets[key];
+    if (this.cur === t) this.cur = this.targets.main || Object.values(this.targets)[0] || null;
+    if (this.pointer && this.pointer.drag && this.pointer.drag.target === t) {
+      this.pointer.drag = null;
+      this.pointer.dragging = false;
+      this.draggingWindow = false;
+    }
+  }
+
+  // 面板尺寸（乘缩放），给外壳按面板逐个开窗用
+  panelSize(key) {
+    const pos = this.positions[key];
+    if (!pos) return null;
+    const zoom = this.state.zoom || 1;
+    return { w: Math.max(40, Math.ceil(pos.w * zoom)), h: Math.max(16, Math.ceil(pos.h * zoom)) };
+  }
+
+  // 各子面板相对主窗口的默认偏移（来自皮肤 Skin.xml 的 2×2 摆位）
+  panelOffset(key) {
+    const base = this.positions.player;
+    const p = this.positions[key];
+    if (!base || !p) return { x: 0, y: 0 };
+    return { x: p.x - base.x, y: p.y - base.y };
+  }
+
+  panelShown(key) {
+    if (key === 'playlist') return !!this.state.showList;
+    if (key === 'eq') return !!this.state.showEq;
+    if (key === 'lyric') return !!this.state.showLyric;
+    return true;
+  }
+
+  // 用户直接关掉某个子窗口 = 隐藏该面板
+  hidePanelByWindow(key) {
+    if (key === 'playlist') this.state.showList = false;
+    else if (key === 'eq') this.state.showEq = false;
+    else if (key === 'lyric') this.state.showLyric = false;
+    else return;
+    this.persist();
+    this.refit();
+  }
+
+  measureTarget(t) {
+    const w = t.stage.clientWidth;
+    const h = t.stage.clientHeight;
+    return { w: w > 0 ? w : (t.view.w || 1), h: h > 0 ? h : (t.view.h || 1) };
+  }
+
+  // 每帧：先把面板坐标写进 panels，再给每个 target 算出自己的取景框
   computeView() {
     if (!this.skin) return;
     const panels = {};
-    const keys = ['player', 'playlist', 'eq', 'lyric'];
-    for (const key of keys) {
+    for (const key of ['player', 'playlist', 'eq', 'lyric']) {
       const pos = this.positions[key];
-      if (!pos) continue;
-      panels[key] = { x: pos.x, y: pos.y, w: pos.w, h: pos.h };
-    }
-    // 竖排重排：隐藏的窗口（均衡器、播放列表…）不占位置，下面那块直接顶上去。
-    // 皮肤清单里的坐标是把「所有窗口都显示」时的排法，照搬会留出一大块空洞。
-    const below = ['player', 'playlist', 'eq', 'lyric']
-      .filter((k) => panels[k])
-      .sort((a, b) => panels[a].y - panels[b].y);
-    const shown = (k) => k === 'player'
-      || (k === 'playlist' && this.state.showList)
-      || (k === 'eq' && this.state.showEq)
-      || (k === 'lyric' && this.state.showLyric);
-    const pl = panels.player;
-    if (pl && !this.state.compact) {
-      const colRight = pl.x + pl.w / 2;
-      let cursorY = pl.y + pl.h;
-      for (const key of below) {
-        if (key === 'player') continue;
-        const p = panels[key];
-        if (p.x > colRight) continue; // 右列自己排，不参与竖排
-        if (!shown(key)) continue;
-        // 用户拖过的窗口不再塞回竖排，否则每帧都会被拽回原位、看起来拖不动
-        if (this.detached.has(key)) continue;
-        p.y = cursorY;
-        cursorY += p.h;
-      }
+      if (pos) panels[key] = { x: pos.x, y: pos.y, w: pos.w, h: pos.h };
     }
     if (this.state.compact) {
       const mini = this.nativeSize('mini');
-      const playerSize = this.nativeSize('player');
-      const base = panels.player || { x: 0, y: 0, w: playerSize ? playerSize.w : 320, h: playerSize ? playerSize.h : 240 };
-      if (mini) {
-        // 迷你条尺寸也取配置（<mini_window position>），不再撑到 150 以上
-        panels.mini = { x: base.x, y: base.y, w: mini.w, h: Math.max(16, mini.h) };
-        this.miniFallback = false;
-      } else {
-        // 皮肤没做迷你条时退化成「只留播放器面板」
-        panels.mini = { x: base.x, y: base.y, w: base.w, h: base.h };
-        this.miniFallback = true;
-      }
+      const base = panels.player || { x: 0, y: 0, w: this.stageSize.w, h: this.stageSize.h };
+      panels.mini = mini
+        ? { x: base.x, y: base.y, w: mini.w, h: Math.max(16, mini.h) }
+        : { x: base.x, y: base.y, w: base.w, h: base.h };
+      this.miniFallback = !mini;
     }
     this.panels = panels;
-    // positions 是「可保存的摆位」，panels 是「这一帧真正的摆位」。
-    // 自动竖排会改 panels 的 y，这里回写一次，拖动起点和保存结果才对得上
-    // （以前两者不同步，拖歌词窗时第一帧会跳一整块面板的高度）。
-    for (const [key, p] of Object.entries(panels)) {
-      const pos = this.positions[key];
-      if (!pos) continue;
-      pos.x = p.x; pos.y = p.y; pos.w = p.w; pos.h = p.h;
-    }
-    const size = this.stageSize.w > 0 ? this.stageSize : this.measureStage();
     const zoom = this.state.zoom || 1;
-    const w = size.w / zoom;
-    const h = size.h / zoom;
-    if (this.camera) {
-      // 用户自己摆过窗口：取景框钉死，窗口跟着鼠标走，别的窗口原地不动
-      this.view = { x0: this.camera.x0, y0: this.camera.y0, w, h };
-      return;
+    for (const t of Object.values(this.targets)) {
+      const p = t.key === 'main'
+        ? (this.state.compact ? panels.mini : panels.player)
+        : panels[t.key];
+      if (!p) continue;
+      const st = this.measureTarget(t);
+      t.view = { x0: p.x, y0: p.y, w: st.w / zoom, h: st.h / zoom };
     }
-    const b = this.contentBounds();
-    const cx = b ? (b.x0 + b.x1) / 2 : 0;
-    const cy = b ? (b.y0 + b.y1) / 2 : 0;
-    this.view = { x0: Math.round(cx - w / 2), y0: Math.round(cy - h / 2), w, h };
+    const main = this.targets.main;
+    if (main) {
+      this.view = main.view;
+      this.hits = main.renderer.hits;
+    }
   }
 
-  // 换肤 / 换缩放 / 恢复默认摆位后重新居中；拖窗口时不动
+  // 拆分窗口后取景框只跟自己的面板走，不再需要 camera
   releaseCamera() {
     this.camera = null;
   }
@@ -786,7 +809,15 @@ export class PlayerEngine {
       if (!this.draggingWindow && now - this.lastRenderAt >= interval) {
         this.lastRenderAt = now;
         try {
-          this.renderer.render();
+          // 每个窗口的画布只画自己那块面板，取景框各自对齐到自己的面板坐标
+          for (const t of Object.values(this.targets)) {
+            if (t.key !== 'main' && this.state.compact) continue;
+            this.view = t.view;
+            this.hits = t.renderer.hits;
+            t.renderer.render();
+          }
+          const mainT = this.targets.main;
+          if (mainT) { this.view = mainT.view; this.hits = mainT.renderer.hits; }
         } catch (err) {
           // 单帧渲染异常不能让整条 rAF 链断掉（以前会一直白屏到重开窗口）
           console.error('[player:render]', err);
@@ -812,7 +843,7 @@ export class PlayerEngine {
 
   getTitle() {
     const track = this.tracks[this.state.currentIndex];
-    if (!track) return 'windows-xp-web · 请添加音乐';
+    if (!track) return '千千静听 · 请添加音乐';
     return track.artist ? `${track.artist} - ${track.title}` : track.title;
   }
 
@@ -933,32 +964,30 @@ export class PlayerEngine {
 
   // ---------------------------------------------------------------- 指针
   bindPointer() {
-    const canvas = this.canvas;
-    // 全部经 listen() 注册，窗口关闭时统一摘掉；以前这些直接挂在 window 上，
-    // 每开关一次播放器就叠一套，键盘会触发两次、拖动会互相抢。
-    this.listen(canvas, 'pointerdown', (e) => this.onPointerDown(e));
-    this.listen(canvas, 'pointermove', (e) => this.onPointerMove(e));
-    this.listen(window, 'pointerup', (e) => this.onPointerUp(e));
-    this.listen(window, 'pointercancel', () => this.onPointerCancel());
-    this.listen(canvas, 'pointerleave', () => { this.pointer.hoverTag = null; this.pointer.hoverRow = null; });
-    this.listen(canvas, 'wheel', (e) => this.onWheel(e), { passive: false });
-    this.listen(canvas, 'dblclick', (e) => this.onDoubleClick(e));
-    this.listen(canvas, 'contextmenu', (e) => this.onContextMenu(e));
+    // 指针监听在 attachTarget 里按画布逐个注册（拆分后每块画布都是独立窗口）
+  }
+
+  curTarget() {
+    return this.cur || this.targets.main || Object.values(this.targets)[0] || null;
   }
 
   toSkinCoords(e) {
-    const rect = this.canvas.getBoundingClientRect();
+    const t = this.curTarget();
+    if (!t) return { x: 0, y: 0 };
+    const rect = t.canvas.getBoundingClientRect();
     const zoom = this.state.zoom || 1;
     return {
-      x: (e.clientX - rect.left) / zoom + this.view.x0,
-      y: (e.clientY - rect.top) / zoom + this.view.y0,
+      x: (e.clientX - rect.left) / zoom + t.view.x0,
+      y: (e.clientY - rect.top) / zoom + t.view.y0,
     };
   }
 
   hitTest(x, y) {
+    const t = this.curTarget();
+    const hits = t ? t.renderer.hits : [];
     let panelHit = null;
-    for (let i = this.hits.length - 1; i >= 0; i--) {
-      const hit = this.hits[i];
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const hit = hits[i];
       if (x >= hit.x && x <= hit.x + hit.w && y >= hit.y && y <= hit.y + hit.h) {
         if (hit.kind === 'panel') { if (!panelHit) panelHit = hit; continue; }
         return hit;
@@ -1371,11 +1400,6 @@ export class PlayerEngine {
     const prev = this.stageSize;
     const next = this.measureStage();
     if (prev.w === next.w && prev.h === next.h) return;
-    if (this.camera && prev.w > 0 && prev.h > 0) {
-      const zoom = this.state.zoom || 1;
-      this.camera.x0 -= (next.w - prev.w) / 2 / zoom;
-      this.camera.y0 -= (next.h - prev.h) / 2 / zoom;
-    }
     this.closeMenu();
     // 窗口变了尺寸，强制下一帧重画（否则暂停状态下要等最多 48ms 才刷新）
     this.lastRenderAt = 0;
@@ -1639,10 +1663,11 @@ export class PlayerEngine {
   // 皮肤里的「设置」按钮也弹同一份菜单，鼠标停在按钮上就从按钮位置展开
   openMenuAtCursor() {
     const p = this.pointer;
-    const c = this.canvas.getBoundingClientRect();
+    const t = this.curTarget();
+    const c = t.canvas.getBoundingClientRect();
     const zoom = this.state.zoom || 1;
-    const cx = c.left + (p.x - this.view.x0) * zoom;
-    const cy = c.top + (p.y - this.view.y0) * zoom;
+    const cx = c.left + (p.x - t.view.x0) * zoom;
+    const cy = c.top + (p.y - t.view.y0) * zoom;
     this.openMenu(clamp(cx, 8, window.innerWidth - 60), clamp(cy, 8, window.innerHeight - 60), null);
   }
 
@@ -1785,7 +1810,7 @@ export class PlayerEngine {
       { label: '恢复默认布局', run: () => { this.clearSavedLayout(); this.resetLayout(); this.releaseCamera(); this.showToast('已恢复默认布局'); } },
       { sep: true },
       { label: '总在最前', checked: this.state.onTop, run: () => { this.state.onTop = !this.state.onTop; this.applyOnTop(); this.persist(); } },
-      { label: '关于 windows-xp-web', run: () => this.showToast('windows-xp-web for Web · 界面按皮肤 Skin.xml 逐像素还原') },
+      { label: '关于 千千静听', run: () => this.showToast('千千静听 for Web · 界面按皮肤 Skin.xml 逐像素还原') },
     ];
   }
 
@@ -2055,7 +2080,12 @@ export class PlayerEngine {
     if (e.button != null && e.button !== 0) return;
     // 抓住指针：拖动时窗口跟手会慢半拍，光标常常跑到画布外面，
     // 没有 capture 就会丢 pointermove，表现出来就是「拖一下卡一下」。
-    try { this.canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件没有真实指针 */ }
+    const target = this.curTarget();
+    if (!target) return;
+    // 抓住指针：拖动时窗口跟手会慢半拍，光标常常跑到画布外面，
+    // 没有 capture 就会丢 pointermove，表现出来就是「拖一下卡一下」。
+    try { target.canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件没有真实指针 */ }
+    this.dragTarget = target;
     this.dragPointerId = e.pointerId;
     const { x, y } = this.toSkinCoords(e);
     const hit = this.hitTest(x, y);
@@ -2105,22 +2135,21 @@ export class PlayerEngine {
     // 点在频谱/示波器上：切换频谱样式（和右键菜单里的三项同一个开关）
     if (hit.kind === 'visual') { this.cycleVisual(); return; }
     if (hit.kind === 'panel') {
-      const pos = this.positions[hit.panel];
-      if (!pos) return;
+      // 拖皮肤空白处 = 拖这个面板所在的窗口：主窗拖主窗，歌词/列表/均衡器各拖各的
+      const key = target.key;
+      const windowPos = this.opts.getWindowPos ? this.opts.getWindowPos(key) : null;
+      if (!windowPos || !this.opts.moveWindow) return;
       this.pointer.dragging = true;
       this.pointer.pressedTag = null;
-      const windowPos = this.opts.getWindowPos ? this.opts.getWindowPos() : null;
       this.pointer.drag = {
-        kind: 'panel', panel: hit.panel, x0: pos.x, y0: pos.y, dx: 0, dy: 0,
-        // 无外壳模式下拖皮肤空白处移动整个窗口，记下窗口初始位置
+        kind: 'panel', panel: hit.panel, key, target,
         window: windowPos,
-        // 真开始拖之前先别动取景框，单纯点一下不该影响居中
-        camera: { x0: this.view.x0, y0: this.view.y0 },
         client: { x: e.clientX, y: e.clientY },
+        start: { x: e.clientX, y: e.clientY },
       };
-      // 无外壳：这一拖移动的是整个窗口，期间不用重绘画布
-      this.draggingWindow = !!(this.opts.moveWindow && windowPos);
-      this.canvas.style.cursor = 'move';
+      // 这一拖移动的是整个窗口，期间不用重绘画布
+      this.draggingWindow = true;
+      target.canvas.style.cursor = 'move';
     }
   }
 
@@ -2173,32 +2202,13 @@ export class PlayerEngine {
       const drag = this.pointer.drag;
       if (drag.kind === 'slider') { this.applySlider(drag.hit, x, y); return; }
       if (drag.kind === 'panel') {
-        // 无外壳模式：皮肤就是窗口，拖空白处等于移动整个窗口
-        if (this.opts.moveWindow && drag.window) {
-          // 用屏幕坐标算位移：窗口自己在动，皮肤坐标会被 rect 变化抵消掉，
-          // 用皮肤坐标算出来就变成「拖得比鼠标慢」。
-          const z = this.state.zoom || 1;
-          const c = drag.client || { x: this.pointer.down.x * z, y: this.pointer.down.y * z };
-          this.opts.moveWindow(
-            drag.window.x + (e.clientX - c.x),
-            drag.window.y + (e.clientY - c.y),
-          );
-          return;
-        }
-        const pos = this.positions[drag.panel];
-        if (!pos) return;
-        // 真的拖了就算"手动摆位"，退出自动竖排，否则松手后又被排回去
-        if (this.pointer.down && this.pointer.down.moved) this.detached.add(drag.panel);
-        // 第一次真的移动时才把取景框钉住：之后画布不再随窗口包围盒重算，
-        // 只有被拖的窗口跟鼠标走（以前整块画布跟着变大变小+居中，看着像所有窗口一起动）。
-        if (!this.camera && drag.camera) this.camera = drag.camera;
-        const nx = drag.x0 + (x - this.pointer.down.x);
-        const ny = drag.y0 + (y - this.pointer.down.y);
-        const snapped = this.snapPosition(drag.panel, nx, ny);
-        const v = this.view;
-        // 拖到视口外就收住：留 48px 抓得住，否则窗口会被画布裁掉、再也点不回来
-        pos.x = clamp(snapped.x, v.x0 - pos.w + 48, v.x0 + v.w - 48);
-        pos.y = clamp(snapped.y, v.y0 - pos.h + 24, v.y0 + v.h - 24);
+        // 窗口跟着鼠标走：用屏幕坐标算位移（窗口自己在动，皮肤坐标会被 rect 变化抵消掉）
+        const c = drag.client;
+        this.opts.moveWindow(
+          drag.key,
+          drag.window.x + (e.clientX - c.x),
+          drag.window.y + (e.clientY - c.y),
+        );
         return;
       }
       if (drag.kind === 'thumb') {
@@ -2218,7 +2228,8 @@ export class PlayerEngine {
     if (tag !== this.pointer.hoverTag) this.pointer.hoverTag = tag;
     this.pointer.hoverRow = hit && hit.kind === 'row' ? hit.index : null;
     const wantCursor = hit && (hit.kind === 'seek' || hit.kind === 'volume' || hit.kind === 'slider' || hit.kind === 'visual') ? 'pointer' : 'default';
-    if (this.canvas.style.cursor !== 'move' && this.canvas.style.cursor !== wantCursor) this.canvas.style.cursor = wantCursor;
+    const cv = this.curTarget()?.canvas;
+    if (cv && cv.style.cursor !== 'move' && cv.style.cursor !== wantCursor) cv.style.cursor = wantCursor;
   }
 
   snapPosition(key, nx, ny) {
@@ -2244,10 +2255,12 @@ export class PlayerEngine {
   }
 
   onPointerUp(e) {
+    const upTarget = this.dragTarget || this.curTarget();
     if (this.dragPointerId != null) {
-      try { this.canvas.releasePointerCapture(this.dragPointerId); } catch { /* ignore */ }
+      try { upTarget?.canvas.releasePointerCapture(this.dragPointerId); } catch { /* ignore */ }
       this.dragPointerId = null;
     }
+    this.dragTarget = null;
     if (!this.pointer.drag) {
       const down = this.pointer.down;
       const hit = down && down.hit;
@@ -2270,24 +2283,23 @@ export class PlayerEngine {
     this.pointer.pressedTag = null;
     this.pointer.down = null;
     this.draggingWindow = false;
-    this.canvas.style.cursor = 'default';
+    if (drag.target?.canvas) drag.target.canvas.style.cursor = 'default';
     if (drag.kind === 'panel') {
-      // 无外壳模式拖的是窗口本身，面板布局没变，不用存
-      if (this.opts.moveWindow && drag.window) { this.camera = null; return; }
-      this.saveLayout();
-      this.persist();
+      // 拖完了：由外壳判断这个窗口是贴回主窗口（吸附成一组）还是拆出去独立
+      this.opts.onWindowDragEnd?.(drag.key, drag.start, e);
     }
   }
 
   // 指针被系统取消（切窗口、触摸被手势接管）：把拖动态收干净，
   // 否则下一次移动会带着旧的拖动继续改面板位置。
   onPointerCancel() {
+    const t = this.pointer.drag && this.pointer.drag.target;
     this.pointer.drag = null;
     this.pointer.dragging = false;
     this.pointer.down = null;
     this.pointer.pressedTag = null;
     this.draggingWindow = false;
-    this.canvas.style.cursor = 'default';
+    if (t?.canvas) t.canvas.style.cursor = 'default';
   }
 
   onWheel(e) {

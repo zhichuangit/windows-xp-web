@@ -144,16 +144,34 @@ export class Renderer {
     ctx.textBaseline = 'alphabetic';
 
     const panels = app.panels;
-    if (app.state.compact) {
-      const mini = panels.mini;
-      if (!mini) { this.app.hits = this.hits; return; }
-      if (skin.layout('mini')) this.drawMini(mini);
-      else this.drawPlayer(mini);
-      // 迷你条也要把热区交回去，否则点击仍命中收起前那套按钮，迷你模式里点不动
-      this.app.hits = this.hits;
+    // 拆分成独立窗口后，每块画布只画自己那一块面板（only = main/lyric/playlist/eq）；
+    // 没有 only 的老调用方（单窗模式）仍按老逻辑整幅场景都画。
+    const only = this.only || '';
+    if (only === 'lyric') {
+      if (app.state.showLyric && panels.lyric) this.drawLyric(panels.lyric);
       return;
     }
-    this.drawPlayer(panels.player);
+    if (only === 'playlist') {
+      if (app.state.showList && panels.playlist) this.drawPlaylist(panels.playlist);
+      return;
+    }
+    if (only === 'eq') {
+      if (app.state.showEq && panels.eq) this.drawEq(panels.eq);
+      return;
+    }
+    if (only === 'main' || !only) {
+      if (app.state.compact) {
+        const mini = panels.mini;
+        if (!mini) { this.app.hits = this.hits; return; }
+        if (skin.layout('mini')) this.drawMini(mini);
+        else this.drawPlayer(mini);
+        // 迷你条也要把热区交回去，否则点击仍命中收起前那套按钮，迷你模式里点不动
+        this.app.hits = this.hits;
+        return;
+      }
+      this.drawPlayer(panels.player);
+      if (only === 'main') { this.app.hits = this.hits; return; }
+    }
     if (app.state.showList && panels.playlist) this.drawPlaylist(panels.playlist);
     if (app.state.showEq && panels.eq) this.drawEq(panels.eq);
     if (app.state.showLyric && panels.lyric) this.drawLyric(panels.lyric);

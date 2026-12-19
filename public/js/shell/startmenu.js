@@ -43,7 +43,10 @@ export class StartMenu {
       this.pinnedItem({ icon: 'email', text: '电子邮件', sub: 'Outlook Express', app: 'outlook' }));
 
     const leftItems = [
-      { icon: 'ttplayer', text: 'windows-xp-web', sub: '媒体播放器', app: 'player', bold: true },
+      { icon: 'ttplayer', text: '千千静听', sub: '媒体播放器', app: 'player', bold: true },
+      { icon: 'qq2008', text: 'QQ2008', sub: '腾讯QQ', app: 'qq2008' },
+      { icon: 'dnf', text: '地下城与勇士', sub: '横版格斗', app: 'dnf' },
+      { icon: 'cf', text: '穿越火线', sub: '枪战网游', app: 'cf' },
       { icon: 'notepad', text: '记事本', app: 'notepad' },
       { icon: 'wordpad', text: '写字板', app: 'wordpad' },
       { icon: 'paint', text: '画图', app: 'paint' },
@@ -143,6 +146,7 @@ export class StartMenu {
       },
       {
         label: '通讯', icon: 'folder', items: [
+          { label: 'QQ2008', icon: 'qq2008', onClick: launch('qq2008') },
           { label: 'Outlook Express', icon: 'outlook', onClick: launch('outlook') },
           { label: 'Windows Messenger', icon: 'messenger', onClick: launch('messenger') },
           { label: '我的网络位置', icon: 'myNetwork', onClick: launch('mynetwork') },
@@ -175,7 +179,7 @@ export class StartMenu {
       { separator: true },
       { label: 'Internet Explorer', icon: 'ie', onClick: launch('ie') },
       { label: 'Outlook Express', icon: 'outlook', onClick: launch('outlook') },
-      { label: 'windows-xp-web', icon: 'ttplayer', onClick: launch('player') },
+      { label: '千千静听', icon: 'ttplayer', onClick: launch('player') },
       { label: 'Windows Media Player', icon: 'wmp', onClick: launch('wmp9') },
       { label: 'Windows Movie Maker', icon: 'movieMaker', onClick: launch('moviemaker') },
       { separator: true },

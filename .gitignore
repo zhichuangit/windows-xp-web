@@ -11,6 +11,12 @@ server/skins/
 # 开发过程截图（审计留档），不随代码入库
 .audit-shots/
 
+# 参考截图：第三方版权，仅本地对照，不随代码入库（docs/refs/README.md 与 fonts/ 仍入库）
+docs/refs/qq2008/
+docs/refs/cf/
+docs/refs/dnf/
+docs/refs/_crops/
+
 # 本地曲库素材：仅测试音入库，其余歌曲不随仓库提交（可放到本目录或用 QY_MUSIC_DIR 指向别处）
 server/music/*
 !server/music/千音爱听 - 测试音.lrc

@@ -92,6 +92,10 @@ export const ICONS = {
   hearts: 'hearts',
   spider: 'spider',
   pinball: 'pinball',
+  // QQ2008：自绘的企鹅图标（原创，透明底四档）
+  qq2008: 'qq2008',
+  dnf: 'dnf',
+  cf: 'cf',
 };
 
 // 只导出了这四档，其它尺寸往最近的上一档取，避免 22/24 这种尺寸去请求不存在的目录

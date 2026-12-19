@@ -86,6 +86,8 @@ export class Taskbar {
   }
 
   addButton(win) {
+    // 附属子窗口（如播放器的歌词秀/播放列表/均衡器）不单独占任务栏按钮
+    if (win.spec.taskbar === false) return;
     const btn = el('button', { class: 'task-button', title: win.spec.title },
       iconImg(win.spec.icon || 'myComputer', 16), el('span', { text: win.spec.title }));
     btn.addEventListener('click', () => {

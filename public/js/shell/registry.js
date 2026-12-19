@@ -54,10 +54,13 @@ const LOADERS = {
   services: () => import('../apps/misc.js').then((m) => ({ open: m.services })),
   perfmon: () => import('../apps/misc.js').then((m) => ({ open: m.perfmon })),
   compmgmt: () => import('../apps/misc.js').then((m) => ({ open: m.compmgmt })),
+  qq2008: () => import('../apps/qq2008.js'),
+  dnf: () => import('../apps/dnf.js'),
+  cf: () => import('../apps/cf.js'),
 };
 
 export const APP_INFO = {
-  player: { name: 'windows-xp-web', icon: 'ttplayer' },
+  player: { name: '千千静听', icon: 'ttplayer' },
   explorer: { name: '资源管理器', icon: 'folder' },
   notepad: { name: '记事本', icon: 'notepad' },
   calculator: { name: '计算器', icon: 'calculator' },
@@ -105,6 +108,9 @@ export const APP_INFO = {
   services: { name: '服务', icon: 'programs' },
   perfmon: { name: '性能', icon: 'systemProperties' },
   compmgmt: { name: '计算机管理', icon: 'driveLocal' },
+  qq2008: { name: 'QQ2008', icon: 'qq2008' },
+  dnf: { name: '地下城与勇士', icon: 'dnf' },
+  cf: { name: '穿越火线', icon: 'cf' },
 };
 
 export async function launch(id, args = {}) {
@@ -144,7 +150,7 @@ async function runDialog() {
     sol: 'solitaire', freecell: 'freecell', spider: 'spider', msconfig: 'sysprops',
     write: 'wordpad', wordpad: 'wordpad', msimn: 'outlook', msmsgs: 'messenger',
     wmplayer: 'wmp9', moviemk: 'moviemaker', sndrec32: 'soundrec', sndvol32: 'volctrl',
-    bsod: 'bsod', winver: 'sysprops',
+    bsod: 'bsod', winver: 'sysprops', qq: 'qq2008', qq2008: 'qq2008', dnf: 'dnf', cf: 'cf', crossfire: 'cf',
   };
   if (map[cmd]) return launch(map[cmd], cmd === 'explorer' ? { id: 'my-computer' } : {});
   if (/^https?:/.test(cmd)) return launch('ie', { url: value.trim() });
