@@ -87,7 +87,17 @@ export class PlayerEngine {
       showRemaining: false,
     };
     this.audio = new AudioEngine();
+    // 本地默认播放列表：music/index.json + 用户从磁盘添加的文件；在线音乐：music-stores.json 注册的多个音乐仓。
+    // 两套队列分开保存，播放时只切换 playSource，互不混入对方的曲库；播放列表窗永远只展示本地默认播放列表。
     this.tracks = [];
+    this.playSource = 'local';
+    this.localIndex = -1;
+    this.onlineIndex = -1;
+    this.onlineCatalog = null;
+    this.onlineCatalogPromise = null;
+    this.onlineQueue = [];
+    this.onlineQueueId = '';
+    this.onlineQueueName = '';
     this.selection = new Set();
     this.lyricLines = [];
     this.lyricIndex = -1;
@@ -120,12 +130,34 @@ export class PlayerEngine {
     this.disposers = [];
     this.objectUrls = new Set();
     this.lastRenderAt = 0;
-    this._titleIndex = -1;
+    this._titleKey = '';
     this._deskLyricText = null;
     // ?debug=1 时把播放状态写到 canvas.dataset，方便无头环境下核对
     this.debug = new URLSearchParams(location.search).has('debug');
     this.settings = {};
     this.tracksVersion = 0;
+  }
+
+  // 当前播放队列：本地音乐与在线歌单互不混合，播放控制/播放列表窗统一读这里。
+  get queue() {
+    return this.playSource === 'online' ? this.onlineQueue : this.tracks;
+  }
+
+  get currentTrack() {
+    return this.queue[this.state.currentIndex] || null;
+  }
+
+  switchPlaySource(source) {
+    const next = source === 'online' ? 'online' : 'local';
+    if (this.playSource === next) return;
+    if (this.playSource === 'local') this.localIndex = this.state.currentIndex;
+    else this.onlineIndex = this.state.currentIndex;
+    this.playSource = next;
+    this.state.currentIndex = next === 'online' ? this.onlineIndex : this.localIndex;
+    this.state.scroll = 0;
+    this.selection.clear();
+    this._titleKey = '';
+    this.syncMediaSession();
   }
 
   // 注册可回收的监听器：窗口关掉后这些全局监听不会再被触发，
@@ -290,6 +322,7 @@ export class PlayerEngine {
       const wantIndex = Number.isInteger(this.settings.currentIndex) && this.settings.currentIndex >= 0
         && this.settings.currentIndex < this.tracks.length ? this.settings.currentIndex : 0;
       this.state.currentIndex = wantIndex;
+      this.localIndex = wantIndex;
       this.state.scroll = clamp(this.settings.scroll || 0, 0, Math.max(0, this.tracks.length - 1));
       this.loadLyrics(this.tracks[wantIndex]);
       this.primeDuration();
@@ -410,7 +443,7 @@ export class PlayerEngine {
   }
 
   notifyTitle() {
-    const track = this.tracks[this.state.currentIndex];
+    const track = this.currentTrack;
     // 窗口标题只报「程序名 - 曲名」，不把「艺术家 - 曲名」整串再叠一遍。
     this.onTitle?.(track ? `千千静听 - ${track.title}` : '千千静听');
   }
@@ -419,7 +452,7 @@ export class PlayerEngine {
   // 以前完全没接，网页版在系统播放器面板里是"不存在"的。
   syncMediaSession() {
     if (!('mediaSession' in navigator)) return;
-    const track = this.tracks[this.state.currentIndex];
+    const track = this.currentTrack;
     try {
       if (!track) {
         navigator.mediaSession.metadata = null;
@@ -459,6 +492,7 @@ export class PlayerEngine {
   /** 从资源管理器 / 桌面曲库双击进来的曲目。 */
   playExternal(track) {
     if (!track) return;
+    this.switchPlaySource('local');
     const url = track.url;
     let target = this.tracks.find((t) => t.url === url);
     if (!target) {
@@ -935,8 +969,9 @@ export class PlayerEngine {
         this._debugAt = now;
         this.publishDebug();
       }
-      if (this.state.currentIndex !== this._titleIndex) {
-        this._titleIndex = this.state.currentIndex;
+      const titleKey = `${this.playSource}:${this.state.currentIndex}`;
+      if (titleKey !== this._titleKey) {
+        this._titleKey = titleKey;
         this.notifyTitle();
         this.syncMediaSession();
       }
@@ -945,14 +980,14 @@ export class PlayerEngine {
   }
 
   getTitle() {
-    const track = this.tracks[this.state.currentIndex];
+    const track = this.currentTrack;
     if (!track) return '千千静听 · 请添加音乐';
     return track.artist ? `${track.artist} - ${track.title}` : track.title;
   }
 
   // 信息板内容：一行只说一件事，跟客户端 InfoLines 一个口径。
   infoLines() {
-    const track = this.tracks[this.state.currentIndex];
+    const track = this.currentTrack;
     if (!track) return ['状态：未播放', '提示：添加歌曲开始聆听'];
     const lines = [];
     lines.push('歌名：' + (track.title || '未知曲目'));
@@ -1332,7 +1367,8 @@ export class PlayerEngine {
   }
 
   playIndex(index) {
-    const track = this.tracks[index];
+    const queue = this.queue;
+    const track = queue[index];
     if (!track) return;
     const url = this.trackUrl(track);
     if (!url) {
@@ -1340,6 +1376,8 @@ export class PlayerEngine {
       return;
     }
     this.state.currentIndex = index;
+    if (this.playSource === 'online') this.onlineIndex = index;
+    else this.localIndex = index;
     // 让当前曲目落在可见行内，跟客户端列表自动跟随一样
     const rows = this.listRows || 8;
     if (index < this.state.scroll) this.state.scroll = index;
@@ -1361,8 +1399,113 @@ export class PlayerEngine {
     this.persist();
   }
 
+  // 显式播放本地音乐列表中的曲目（本地管理页点击时用，避免误播在线队列同下标的歌）。
+  playLocalIndex(index) {
+    this.switchPlaySource('local');
+    this.playIndex(index);
+  }
+
+  // 加载在线音乐仓：music-stores.json 只登记各仓库地址与清单，按仓库逐个读取 catalog.json。
+  // 某个仓库加载失败不影响其它仓库，也不会混入本地默认播放列表。
+  async loadOnlineCatalog() {
+    if (this.onlineCatalog) return this.onlineCatalog;
+    if (!this.onlineCatalogPromise) {
+      this.onlineCatalogPromise = (async () => {
+        const res = await fetch('music-stores.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        const registry = await res.json();
+        const stores = (registry.stores || []).filter((s) => s && s.id && s.enabled !== false);
+        const settled = await Promise.allSettled(stores.map(async (store) => {
+          const baseRaw = new URL(store.baseUrl || './', location.href).href;
+          const baseUrl = baseRaw.endsWith('/') ? baseRaw : `${baseRaw}/`;
+          const manifestUrl = new URL(store.manifest || 'catalog.json', baseUrl).href;
+          const r = await fetch(manifestUrl, { cache: 'no-store' });
+          if (!r.ok) throw new Error(`仓库 ${store.id} 加载失败（${r.status}）`);
+          const data = await r.json();
+          const base = baseUrl;
+          const tracks = (data.tracks || []).filter((t) => t && t.id).map((item) => {
+            const rel = item.file || `audio/v1/${item.id}.ogg`;
+            return {
+              id: `${store.id}:${item.id}`,
+              onlineId: String(item.id),
+              storeId: store.id,
+              storeName: store.name || store.id,
+              title: item.title || '未知曲目',
+              artist: item.artist || '',
+              album: store.name || '在线音乐',
+              duration: Number(item.duration) || 0,
+              ext: 'ogg',
+              size: Number(item.size) || 0,
+              url: new URL(rel, base).href,
+              online: true,
+            };
+          });
+          return { store, tracks };
+        }));
+        const tracks = [];
+        const playlists = [];
+        const errors = [];
+        for (let i = 0; i < settled.length; i += 1) {
+          const item = settled[i];
+          const store = stores[i];
+          if (item.status !== 'fulfilled') {
+            errors.push({ storeId: store.id, message: String(item.reason?.message || item.reason || '加载失败') });
+            continue;
+          }
+          const loaded = item.value.tracks;
+          tracks.push(...loaded);
+          if (loaded.length) {
+            playlists.push({
+              id: `store:${store.id}`,
+              name: store.name || store.id,
+              group: store.group || '音乐仓库',
+              desc: store.description || `在线音乐仓 · ${loaded.length} 首`,
+              tracks: loaded,
+            });
+          }
+        }
+        if (tracks.length) {
+          playlists.unshift({
+            id: 'all', name: '全部在线音乐', group: '总览',
+            desc: `全部在线音乐仓 · ${tracks.length} 首`, tracks: tracks.slice(),
+          });
+        }
+        this.onlineCatalog = { format: 'ogg-opus', tracks, playlists, errors };
+        return this.onlineCatalog;
+      })();
+    }
+    try {
+      return await this.onlineCatalogPromise;
+    } catch (err) {
+      this.onlineCatalogPromise = null;
+      throw err;
+    }
+  }
+
+  // 切到某个在线歌单并播放其中第 index 首；在线队列与本地音乐 tracks 完全分离。
+  playOnlinePlaylist(playlistId, index) {
+    const pl = this.onlineCatalog?.playlists.find((p) => p.id === playlistId);
+    if (!pl || !pl.tracks.length) return false;
+    this.onlineQueue = pl.tracks.slice();
+    this.onlineQueueId = pl.id;
+    this.onlineQueueName = pl.name;
+    this.onlineIndex = -1;
+    if (this.playSource !== 'online') this.switchPlaySource('online');
+    this.playIndex(clamp(index | 0, 0, this.onlineQueue.length - 1));
+    return true;
+  }
+
   toggle() {
-    if (!this.tracks.length) { this.openFiles(); return; }
+    let queue = this.queue;
+    if (!queue.length) {
+      if (this.playSource === 'online' && this.tracks.length) {
+        this.switchPlaySource('local');
+        queue = this.queue;
+      } else {
+        this.openFiles();
+        return;
+      }
+    }
     if (this.state.currentIndex < 0) { this.playIndex(0); return; }
     if (this.audio.ended) {
       this.audio.seek(0);
@@ -1410,7 +1553,8 @@ export class PlayerEngine {
   }
 
   nextTrack(auto = false) {
-    const count = this.tracks.length;
+    const queue = this.queue;
+    const count = queue.length;
     if (!count) return;
     const mode = (PLAY_MODES[this.state.playMode] || PLAY_MODES[0]).key;
     const last = count - 1;
@@ -1453,20 +1597,21 @@ export class PlayerEngine {
   }
 
   prevTrack() {
-    if (!this.tracks.length) return;
+    const queue = this.queue;
+    if (!queue.length) return;
     // 和客户端一致：播放超过 3 秒时"上一首"先回到本曲开头
     if (this.audio.position > 3) {
       this.audio.seek(0);
       return;
     }
     let index = this.state.currentIndex - 1;
-    if (index < 0) index = this.tracks.length - 1;
+    if (index < 0) index = queue.length - 1;
     this.playIndex(index);
   }
 
   onTrackEnded() {
     const mode = (PLAY_MODES[this.state.playMode] || PLAY_MODES[0]).key;
-    if (mode === 'single' && this.tracks.length) {
+    if (mode === 'single' && this.queue.length) {
       this.audio.seek(0);
       this.state.playing = true;
       this.audio.play();
@@ -1527,7 +1672,7 @@ export class PlayerEngine {
       this.audio.on('pause', () => { this.updatePlaybackState(); }),
       this.audio.on('stop', () => { this.state.playing = false; this.updatePlaybackState(); }),
       this.audio.on('loadedmetadata', (duration) => {
-        const track = this.tracks[this.state.currentIndex];
+        const track = this.currentTrack;
         if (track && duration > 0) track.duration = duration;
         this.updatePlaybackState();
       }),
@@ -1734,21 +1879,21 @@ export class PlayerEngine {
       // 「查找」：没有独立的搜索框，先做成“定位到正在播放的那一行”，
       // 列表很长时这是这个按钮最常用的用途；定位不到就提示。
       case 'find': {
-        const idx = this.state.currentIndex;
-        if (idx < 0) { this.showToast('还没有正在播放的曲目'); break; }
+        const idx = this.localIndex;
+        if (idx < 0) { this.showToast('默认播放列表还没有曲目'); break; }
         this.selection.clear();
         this.selection.add(idx);
         const rows = Math.max(1, this.listRows || 8);
         if (idx < this.state.scroll || idx >= this.state.scroll + rows) {
           this.state.scroll = clamp(idx - Math.floor(rows / 2), 0, Math.max(0, this.tracks.length - rows));
         }
-        this.showToast('已定位到：' + (this.tracks[idx].title || ''));
+        this.showToast('已定位到：' + ((this.tracks[idx] || {}).title || ''));
         break;
       }
       // 「编辑」：弹出当前曲目的信息/操作菜单（歌词偏移、复制信息等都在里面）
       case 'edit': {
         const idx = this.state.currentIndex;
-        const track = this.tracks[idx];
+        const track = this.queue[idx];
         if (!track) { this.showToast('先选中一首歌再点编辑'); break; }
         this.showTrackInfo(track);
         break;
@@ -1804,6 +1949,7 @@ export class PlayerEngine {
     const playing = this.state.playing && !this.audio.paused;
 
     if (hit && (page === 'row' || (page === 'main' && hit.kind === 'row'))) {
+      // 播放列表窗永远只属于默认播放列表（本地 tracks）；即使当前在放音乐窗的在线歌曲，右键也操作本地曲目。
       const index = hit.index;
       const track = this.tracks[index];
       if (!track) return [];
@@ -1811,11 +1957,11 @@ export class PlayerEngine {
       const fileName = track.file ? track.file.name
         : (track.url ? decodeURIComponent(String(track.url).split('/').pop() || '') : track.title);
       return [
-        { label: '播放', run: () => this.playIndex(index) },
-        { label: '下一首播放', run: () => this.playNextAfter(index) },
+        { label: '播放', run: () => { this.switchPlaySource('local'); this.playIndex(index); } },
+        { label: '下一首播放', run: () => this.playNextAfter(index), disabled: this.playSource !== 'local' },
         { sep: true },
         { label: '复制文件名', run: () => this.copyText(fileName) },
-        track.url ? { label: '复制音频链接', run: () => this.copyText(new URL(track.url, location.origin).href) } : null,
+        track.url ? { label: '复制音频链接', run: () => this.copyText(new URL(track.url, location.href).href) } : null,
         { label: '文件信息', run: () => this.showTrackInfo(track) },
         { sep: true },
         {
@@ -2092,7 +2238,7 @@ export class PlayerEngine {
     if (!track) return;
     // 时长要用「这首歌自己的」：以前一律拿当前播放曲目的时长，
     // 右键第 8 首看到的是正在播那首的长度。
-    const isCurrent = this.tracks[this.state.currentIndex] === track;
+    const isCurrent = this.currentTrack === track;
     const dur = track.duration > 0 ? track.duration : (isCurrent ? this.audio.duration : 0);
     const bits = [
       '歌名：' + (track.title || '未知'),
@@ -2100,22 +2246,25 @@ export class PlayerEngine {
       '时长：' + (dur > 0 ? this.formatDurationCn(dur) : '未知'),
       '格式：' + (track.ext || '未知'),
       track.size > 0 ? '大小：' + this.formatBytes(track.size) : null,
-      track.url ? '来源：站点曲库' : '来源：本地文件',
+      track.online ? '来源：在线音乐' : (track.url ? '来源：本地曲库' : '来源：本地文件'),
     ].filter(Boolean);
     this.showToast(bits.join('　'));
   }
 
-  // 「下一首播放」：把这条挪到当前曲目后面，不动其他顺序。
+  // 「下一首播放」：只调整默认播放列表的顺序；音乐窗在线播放时不改动在线歌单队列。
   playNextAfter(index) {
-    const track = this.tracks[index];
-    const current = this.state.currentIndex;
+    if (this.playSource !== 'local') { this.showToast('音乐窗在线播放时不能调整默认播放列表'); return; }
+    const queue = this.tracks;
+    const track = queue[index];
+    const current = this.localIndex;
     if (!track || current < 0) { this.showToast('还没有正在播放的曲目'); return; }
     if (index === current) { this.showToast('这首歌正在播放'); return; }
     const target = current + 1;
-    const [moved] = this.tracks.splice(index, 1);
+    const [moved] = queue.splice(index, 1);
     const dest = index < target ? target - 1 : target;
-    this.tracks.splice(dest, 0, moved);
-    if (index < this.state.currentIndex) this.state.currentIndex -= 1;
+    queue.splice(dest, 0, moved);
+    if (index < current) this.localIndex -= 1;
+    this.state.currentIndex = this.localIndex;
     this.showToast('已排到下一首：' + (moved.title || ''));
   }
 
@@ -2255,10 +2404,11 @@ export class PlayerEngine {
     }
     if (hit.kind === 'row') {
       const index = hit.index;
+      const qlen = this.tracks.length;
       if (e.shiftKey && this.selection.size) {
         // 锚点必须是“上一次点的那一行”。以前取 [...selection].pop()，也就是选中集里序号最大的那行，
         // 先点第 5 行再 Ctrl 点第 2 行，Shift 点第 6 行会按 5 起算，圈错一大片。
-        const anchor = Number.isInteger(this.selAnchor) && this.selAnchor >= 0 && this.selAnchor < this.tracks.length
+        const anchor = Number.isInteger(this.selAnchor) && this.selAnchor >= 0 && this.selAnchor < qlen
           ? this.selAnchor : index;
         const [a, b] = index < anchor ? [index, anchor] : [anchor, index];
         this.selection.clear();
@@ -2321,7 +2471,7 @@ export class PlayerEngine {
       ? 1 - (y - m.y) / Math.max(1, m.h)
       : (x - m.x) / Math.max(1, m.w), 0, 1);
     if (hit.kind === 'seek') {
-      const dur = this.audio.duration || (this.tracks[this.state.currentIndex] || {}).duration || 0;
+      const dur = this.audio.duration || (this.currentTrack || {}).duration || 0;
       if (dur > 0) this.audio.seek(ratio * dur);
       return;
     }
@@ -2487,7 +2637,7 @@ export class PlayerEngine {
   onDoubleClick(e) {
     const { x, y } = this.toSkinCoords(e);
     const hit = this.hitTest(x, y);
-    if (hit && hit.kind === 'row') { this.playIndex(hit.index); return; }
+    if (hit && hit.kind === 'row') { this.playLocalIndex(hit.index); return; }
     // 只认"面板空白/频谱"才切迷你模式：以前双击播放键、下一首键也会把窗口缩掉
     if (!hit || (hit.kind !== 'panel' && hit.kind !== 'visual')) return;
     if (hit.panel === 'player' || hit.panel === 'mini') {
@@ -2595,7 +2745,7 @@ export class PlayerEngine {
     const idle = !this.state.playing || this.state.currentIndex < 0 || !this.audio.el.src;
     if (added.length && (opts.play || idle)) {
       const index = this.tracks.indexOf(added[0]);
-      this.playIndex(index);
+      this.playLocalIndex(index);
       this.showToast(`已添加 ${added.length} 首，正在播放：${added[0].title}`);
     } else {
       this.showToast(`已添加 ${added.length} 首`);
@@ -2637,8 +2787,9 @@ export class PlayerEngine {
         // startup 恢复曲库时不该弹提示（以前这个 quiet 参数根本没被读取）
         if (!opts.quiet) this.showToast(`已载入 ${added.length} 首曲目`);
         this.persist();
-        if (this.state.currentIndex < 0) {
-          this.state.currentIndex = 0;
+        if (this.localIndex < 0) {
+          this.localIndex = 0;
+          if (this.playSource === 'local' && this.state.currentIndex < 0) this.state.currentIndex = 0;
           this.loadLyrics(this.tracks[0]);
         }
       } else if (!opts.quiet) {
@@ -2651,7 +2802,9 @@ export class PlayerEngine {
 
   removeSelected() {
     if (!this.selection.size) { this.showToast('先在列表里选中要删除的曲目'); return; }
-    const current = this.tracks[this.state.currentIndex];
+    // 播放列表窗永远操作默认播放列表；即使音乐窗正在放歌，也独立增删本地曲目。
+    const currentLocal = this.tracks[this.localIndex];
+    const wasLocalPlaying = this.playSource === 'local';
     const removed = [];
     const keep = this.tracks.filter((track, index) => {
       if (this.selection.has(index)) { removed.push(track); return false; }
@@ -2663,9 +2816,12 @@ export class PlayerEngine {
     }
     this.tracks = keep;
     this.selection.clear();
-    this.state.currentIndex = current ? this.tracks.indexOf(current) : -1;
-    if (this.state.currentIndex < 0) { this.stop(); }
-    else this.selection.add(this.state.currentIndex);
+    this.localIndex = currentLocal ? this.tracks.indexOf(currentLocal) : -1;
+    if (wasLocalPlaying) {
+      this.state.currentIndex = this.localIndex;
+      if (this.localIndex < 0) this.stop();
+    }
+    if (this.localIndex >= 0) this.selection.add(this.localIndex);
     const rows = Math.max(1, this.listRows || 8);
     this.state.scroll = clamp(this.state.scroll, 0, Math.max(0, this.tracks.length - rows));
     this.persist();
@@ -2674,18 +2830,22 @@ export class PlayerEngine {
 
   clearTracks() {
     if (!this.tracks.length) { this.showToast('播放列表已经是空的'); return; }
+    const wasLocalPlaying = this.playSource === 'local';
     for (const track of this.tracks) {
       if (track.objectUrl) { this.revokeObjectUrl(track.objectUrl); track.objectUrl = null; }
     }
     this.tracks = [];
     this.selection.clear();
-    this.state.currentIndex = -1;
-    this.state.scroll = 0;
-    this.audio.stop();
-    this.state.playing = false;
-    this.lyricLines = [];
-    this.lyricIndex = -1;
-    this._deskLyricText = null;
+    this.localIndex = -1;
+    if (wasLocalPlaying) {
+      this.state.currentIndex = -1;
+      this.state.scroll = 0;
+      this.audio.stop();
+      this.state.playing = false;
+      this.lyricLines = [];
+      this.lyricIndex = -1;
+      this._deskLyricText = null;
+    }
     this.trackSeq = 1;
     // 清空后必须落盘，否则刷新页面曲库又整份长回来
     this.persist();
@@ -2694,12 +2854,14 @@ export class PlayerEngine {
 
   sortTracks() {
     if (!this.tracks.length) return;
-    const currentId = (this.tracks[this.state.currentIndex] || {}).id;
+    const wasLocalPlaying = this.playSource === 'local';
+    const currentLocal = this.tracks[this.localIndex];
     this.tracks.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-Hans-CN') ||
       (a.artist || '').localeCompare(b.artist || '', 'zh-Hans-CN'));
-    if (currentId != null) this.state.currentIndex = this.tracks.findIndex((t) => t.id === currentId);
+    this.localIndex = currentLocal ? this.tracks.indexOf(currentLocal) : -1;
+    if (wasLocalPlaying) this.state.currentIndex = this.localIndex;
     this.selection.clear();
-    if (this.state.currentIndex >= 0) this.selection.add(this.state.currentIndex);
+    if (this.localIndex >= 0) this.selection.add(this.localIndex);
     this.state.scroll = 0;
     this.persist();
     this.showToast('已按标题排序');
@@ -2707,15 +2869,17 @@ export class PlayerEngine {
 
   shuffleTracks() {
     if (!this.tracks.length) return;
-    // 打乱后要按 id 把"正在播放的那首"找回来，否则高亮/播放指示会跳到别的行
-    const currentId = (this.tracks[this.state.currentIndex] || {}).id;
+    const wasLocalPlaying = this.playSource === 'local';
+    // 打乱后要按对象引用把"本地正在播放的那首"找回来，避免影响音乐窗的在线队列。
+    const currentLocal = this.tracks[this.localIndex];
     for (let i = this.tracks.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [this.tracks[i], this.tracks[j]] = [this.tracks[j], this.tracks[i]];
     }
-    if (currentId != null) this.state.currentIndex = this.tracks.findIndex((t) => t.id === currentId);
+    this.localIndex = currentLocal ? this.tracks.indexOf(currentLocal) : -1;
+    if (wasLocalPlaying) this.state.currentIndex = this.localIndex;
     this.selection.clear();
-    if (this.state.currentIndex >= 0) this.selection.add(this.state.currentIndex);
+    if (this.localIndex >= 0) this.selection.add(this.localIndex);
     this.state.scroll = 0;
     this.persist();
     this.showToast('播放列表已打乱');
@@ -2833,7 +2997,7 @@ export class PlayerEngine {
     };
     this.tracks.push(track);
     this.probeTrack(track);
-    this.playIndex(this.tracks.length - 1);
+    this.playLocalIndex(this.tracks.length - 1);
     this.showToast('已添加链接并开始播放');
   }
 
@@ -2931,7 +3095,7 @@ export class PlayerEngine {
       deskLyricLock: this.deskLyric ? this.deskLyric.locked : this.settings.deskLyricLock,
       deskLyricOnTop: this.deskLyric ? this.deskLyric.onTop : this.settings.deskLyricOnTop,
       deskLyricBox: this.deskLyric && this.deskLyric.dragged ? this.deskLyric.box : (this.settings.deskLyricBox || null),
-      currentIndex: this.state.currentIndex,
+      currentIndex: this.playSource === 'local' ? this.state.currentIndex : this.localIndex,
       scroll: this.state.scroll,
       // 音量、静音、均衡器以前完全不落盘：调好的 EQ 一刷新就没了
       volume: this.audio.volume,

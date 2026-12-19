@@ -1,9 +1,10 @@
 // 音乐窗内容层：画在皮肤 <browser> 矩形上面的可交互页面。
 // 皮肤外壳（标题/工具按钮/页签/底条）由 Renderer.drawBrowser 画在 canvas 上；
 // 这里负责皮肤给的 <browser> 矩形内部的页面：
-//   · 有音乐窗皮肤的：两个页签（音乐窗介绍页 / 本地管理）
-//   · 没有音乐窗皮肤的：内置深色版式（千音推荐 / 排行榜 / 歌手库 / 搜索）
-// 所有歌曲操作都直接走 PlayerEngine，跟主窗口、播放列表共用同一份曲库。
+//   · 皮肤版页签 1「音乐窗」：在线音乐（独立歌单 + 在线播放）
+//   · 皮肤版页签 2「本地管理」：本地音乐（本机曲库 + 用户添加的文件）
+//   · 没有音乐窗皮肤的：内置深色版式（同样显示在线音乐歌单）
+// 在线音乐与本地音乐是两套独立队列：在线曲目不写入本地音乐 tracks。
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -19,7 +20,6 @@ const fmtDur = (sec) => {
 
 const trackTitle = (t) => (t && (t.title || (t.file && t.file.name) || '未知曲目')) || '未知曲目';
 const trackArtist = (t) => (t && t.artist) || '未知艺术家';
-const trackKey = (t) => (t && (t.url || `${t.title || ''}|${t.artist || ''}`)) || '';
 
 const ICONS = {
   play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 3.2l8 4.8-8 4.8z"/></svg>',
@@ -37,15 +37,15 @@ export class BrowserView {
     this.host = host;
     this.query = '';
     this.mode = '';            // 'skinned' | 'builtin'
-    this.tab = Number(engine.state.browserTab) === 1 ? 1 : 0; // 皮肤版：0 音乐窗 / 1 本地管理
-    this.builtinTab = 0;       // 内置版：0 推荐 / 1 排行榜 / 2 歌手库 / 3 搜索
-    this.artistSel = 0;
+    this.tab = Number(engine.state.browserTab) === 1 ? 1 : 0; // 皮肤版：0 音乐窗（在线） / 1 本地管理
+    this.onlinePlaylist = '';
+    this.onlineLoading = false;
+    this.onlineError = '';
+    this.onlineRetryAt = 0;
     this.sig = '';
     this.structKey = '';
     this.lastTick = 0;
-    this.lastPlayIndex = -1;
     this.seeking = false;
-    this.playCounts = this.loadCounts();
     this.root = document.createElement('div');
     this.root.className = 'pb-root';
     host.append(this.root);
@@ -69,14 +69,6 @@ export class BrowserView {
     window.removeEventListener('pointerup', this._up);
     this.root.remove();
     this.root = null;
-  }
-
-  loadCounts() {
-    try { return JSON.parse(localStorage.getItem('qy-web-playcounts') || '{}') || {}; } catch { return {}; }
-  }
-
-  saveCounts() {
-    try { localStorage.setItem('qy-web-playcounts', JSON.stringify(this.playCounts)); } catch { /* ignore */ }
   }
 
   isSkinned() {
@@ -116,7 +108,7 @@ export class BrowserView {
   }
 
   scrollBy(delta) {
-    const sc = this.root && this.root.querySelector('.pb-scroll');
+    const sc = this.root && this.root.querySelector('.pb-body')?.closest('.pb-scroll');
     if (sc) sc.scrollTop = Math.max(0, sc.scrollTop + delta);
   }
 
@@ -126,6 +118,30 @@ export class BrowserView {
     this.tick(true);
   }
 
+  // 按需加载在线曲库索引；失败后 10 秒内不重复请求，避免卡顿。
+  ensureOnline() {
+    const eng = this.engine;
+    if (eng.onlineCatalog || this.onlineLoading) return;
+    if (this.onlineRetryAt && Date.now() < this.onlineRetryAt) return;
+    this.onlineLoading = true;
+    this.onlineError = '';
+    eng.loadOnlineCatalog().then((cat) => {
+      this.onlineLoading = false;
+      this.onlineRetryAt = 0;
+      if (!this.onlinePlaylist || !cat.playlists.some((p) => p.id === this.onlinePlaylist)) {
+        this.onlinePlaylist = (cat.playlists.find((p) => p.id === 'all') || cat.playlists[0] || {}).id || '';
+      }
+      this.sig = '';
+      this.lastTick = 0;
+      if (this.root) this.tick(true);
+    }).catch((err) => {
+      this.onlineLoading = false;
+      this.onlineError = err && err.message ? err.message : '加载失败';
+      this.onlineRetryAt = Date.now() + 10000;
+      this.refresh(false);
+    });
+  }
+
   tick(force = false) {
     const eng = this.engine;
     if (!this.root || !eng || eng.destroyed) return;
@@ -133,22 +149,13 @@ export class BrowserView {
     if (!force && now - this.lastTick < 250) return;
     this.lastTick = now;
     this.syncLayout();
-    const idx = eng.state.currentIndex;
-    if (idx >= 0 && idx !== this.lastPlayIndex && eng.state.playing) {
-      const t = eng.tracks[idx];
-      if (t) {
-        const k = trackKey(t);
-        this.playCounts[k] = (this.playCounts[k] || 0) + 1;
-        this.saveCounts();
-      }
-    }
-    this.lastPlayIndex = idx;
+    this.ensureOnline();
     const mode = this.isSkinned() ? 'skinned' : 'builtin';
     if (mode !== this.mode) {
       this.mode = mode;
       this.sig = '';
     }
-    const structKey = `${this.mode}|${this.mode === 'skinned' ? this.tab : this.builtinTab}`;
+    const structKey = `${this.mode}|${this.mode === 'skinned' ? this.tab : 'online'}`;
     if (structKey !== this.structKey) {
       this.renderStructure();
       return;
@@ -164,16 +171,17 @@ export class BrowserView {
 
   signature() {
     const eng = this.engine;
-    const tracks = eng.tracks || [];
-    let durSum = 0;
-    let known = 0;
-    for (const t of tracks) { const d = Math.round(t.duration || 0); durSum += d; if (d > 0) known++; }
-    const cur = tracks[eng.state.currentIndex];
+    const cur = eng.currentTrack;
+    const cat = eng.onlineCatalog;
     const curDur = Math.round(Number.isFinite(eng.audio.duration) ? eng.audio.duration : 0);
     return [
-      tracks.length, durSum, known, eng.state.currentIndex,
-      eng.state.playing ? 1 : 0, cur ? trackTitle(cur) : '', cur ? trackArtist(cur) : '', curDur,
-      this.artistSel, this.mode === 'skinned' ? this.tab : this.builtinTab,
+      this.mode, this.mode === 'skinned' ? this.tab : 'online',
+      (eng.tracks || []).length, eng.playSource, eng.onlineQueueId || '',
+      cat ? cat.playlists.length : 0, cat ? cat.tracks.length : 0,
+      this.onlinePlaylist, this.query,
+      eng.state.currentIndex, eng.state.playing ? 1 : 0,
+      cur ? trackTitle(cur) : '', cur ? trackArtist(cur) : '', curDur,
+      this.onlineLoading ? 1 : 0, this.onlineError || '',
     ].join('|');
   }
 
@@ -181,45 +189,22 @@ export class BrowserView {
     if (!this.root) return;
     const eng = this.engine;
     this.mode = this.isSkinned() ? 'skinned' : 'builtin';
-    const structKey = `${this.mode}|${this.mode === 'skinned' ? this.tab : this.builtinTab}`;
+    const structKey = `${this.mode}|${this.mode === 'skinned' ? this.tab : 'online'}`;
     this.structKey = structKey;
     this.layoutKey = '';
     let inner = '';
-    if (this.mode === 'skinned') {
-      inner = this.tab === 1 ? this.localShell() : this.introShell();
-    } else {
-      inner = this.builtinShell();
-    }
+    if (this.mode === 'skinned' && this.tab === 1) inner = this.localShell();
+    else inner = this.onlineShell(this.mode === 'builtin');
     this.root.dataset.mode = this.mode;
     this.root.innerHTML = `<div class="pb-scale">${inner}</div>`;
     this.syncLayout();
     this.sig = '';
     this.updateDynamic();
+    this.ensureOnline();
   }
 
-  // ------------------------------------------------------------ 页面骨架
-  introShell() {
+  miniPlayerHtml() {
     return `
-<div class="pb-view pb-intro">
-  <div class="pb-scroll">
-    <div class="pb-status-card">
-      <span class="pb-spin" aria-hidden="true"></span>
-      <div class="pb-status-main">
-        <h2>内置音乐窗已就绪</h2>
-        <p>还没有配置线上站点；本地曲库现在就可以使用。配置后这里会显示连接状态。</p>
-        <button class="pb-cta" type="button" data-act="local">${ICONS.play}先看看本机音乐</button>
-      </div>
-    </div>
-    <h3>音乐窗能做什么</h3>
-    <p class="pb-section-sub">在线能力需要配置音乐站点；本地播放与管理不受影响。</p>
-    <div class="pb-features">
-      <article class="pb-feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><div><b>新歌推荐</b><span>每天发现新鲜歌曲，轻松找到下一首喜欢的音乐。</span></div></article>
-      <article class="pb-feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" fill="currentColor" opacity=".85"/></svg><div><b>重磅榜单</b><span>热门歌曲一站呈现，快速了解当下流行趋势。</span></div></article>
-      <article class="pb-feature"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><div><b>音乐搜索</b><span>歌手、歌曲、专辑，一句话就能找到想听的内容。</span></div></article>
-      <article class="pb-feature"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="16" cy="8" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="8" cy="16" r="1.5" fill="currentColor"/><circle cx="16" cy="16" r="1.5" fill="currentColor"/></svg><div><b>随便来点</b><span>不想挑歌？交给随机播放，遇见意料之外的好音乐。</span></div></article>
-    </div>
-    <p class="pb-foot-note">当前显示内置介绍页 · 本地播放与管理不受影响</p>
-  </div>
   <div class="pb-mini-player">
     <div class="pb-meta"><b data-role="mini-title">未在播放</b><span data-role="mini-artist">选一首歌开始播放</span></div>
     <div class="pb-mini-ctl">
@@ -230,7 +215,34 @@ export class BrowserView {
     <span class="pb-time" data-role="mini-time">0:00 / 0:00</span>
     <input type="range" data-role="seek" min="0" max="100" value="0" aria-label="播放进度">
     <input type="range" data-role="vol" min="0" max="100" value="80" aria-label="音量">
+  </div>`;
+  }
+
+  // ------------------------------------------------------------ 页面骨架
+  // 在线音乐：左侧歌单列表，右侧当前歌单曲目。
+  onlineShell(dark) {
+    return `
+<div class="pb-view pb-online${dark ? ' pb-dark' : ''}">
+  <div class="pb-online-body">
+    <aside class="pb-ol-side">
+      <div class="pb-ol-head">在线音乐仓</div>
+      <div class="pb-ol-list pb-scroll" data-role="playlists"></div>
+    </aside>
+    <section class="pb-ol-main">
+      <div class="pb-tbar pb-ol-bar">
+        <span class="pb-ol-name" data-role="pl-name">在线音乐</span>
+        <span class="pb-ol-desc" data-role="pl-desc"></span>
+        <span class="pb-grow"></span>
+        <input class="pb-q${dark ? ' pb-q-dark' : ''}" type="search" data-role="q" placeholder="搜索当前歌单" aria-label="搜索在线音乐">
+      </div>
+      <div class="pb-table pb-scroll">
+        <div class="pb-grid3 pb-hd"><span>#</span><span>歌曲</span><span>歌手</span><span>时长</span></div>
+        <div class="pb-body" data-role="body"></div>
+      </div>
+      <div class="pb-foot"><span data-role="online-foot"></span><span class="pb-grow"></span><span data-role="online-now"></span></div>
+    </section>
   </div>
+  ${dark ? '' : this.miniPlayerHtml()}
 </div>`;
   }
 
@@ -245,8 +257,8 @@ export class BrowserView {
   <div class="pb-pane">
     <div class="pb-tbar">
       <button class="pb-btn" type="button" data-act="add" title="从磁盘选择音乐文件加入本机曲库">${ICONS.plus}主动添加</button>
-      <button class="pb-btn" type="button" data-act="scan" title="重新载入曲库并刷新本机音乐">${ICONS.search}搜索全部曲目</button>
-      <input class="pb-q" type="search" data-role="q" placeholder="搜索本机音乐" aria-label="搜索本机音乐">
+      <button class="pb-btn" type="button" data-act="scan" title="重新载入本地音乐并刷新本机音乐">${ICONS.search}搜索全部曲目</button>
+      <input class="pb-q" type="search" data-role="q" placeholder="搜索本地音乐" aria-label="搜索本地音乐">
       <span class="pb-grow"></span>
       <button class="pb-btn" type="button" data-act="settings" title="本机管理设置">${ICONS.set}设置</button>
     </div>
@@ -259,54 +271,108 @@ export class BrowserView {
 </div>`;
   }
 
-  builtinShell() {
-    const tabs = ['千音推荐', '排行榜', '歌手库', '搜索'];
-    return `
-<div class="pb-view pb-builtin">
-  <div class="pb-tabs">${tabs.map((name, i) => `<button type="button" class="pb-tab${i === this.builtinTab ? ' on' : ''}" data-tab="${i}">${name}</button>`).join('')}</div>
-  <div class="pb-builtin-head"><span data-role="head-desc"></span><span data-role="count"></span></div>
-  <div class="pb-searchbar"${this.builtinTab === 3 ? '' : ' hidden'}><input class="pb-q pb-q-dark" type="search" data-role="q" placeholder="搜索歌曲、歌手、专辑" aria-label="搜索歌曲"></div>
-  <div class="pb-builtin-list pb-scroll">
-    <div class="pb-body" data-role="body"></div>
-  </div>
-  <div class="pb-builtin-foot"><span>单击播放 · 滚轮翻页 · Esc 关闭</span><span data-role="builtin-now"></span></div>
-</div>`;
+  // ------------------------------------------------------------ 动态内容
+  selectedOnlinePlaylist() {
+    const cat = this.engine.onlineCatalog;
+    if (!cat || !cat.playlists.length) return null;
+    return cat.playlists.find((p) => p.id === this.onlinePlaylist) || cat.playlists[0];
   }
 
-  // ------------------------------------------------------------ 动态内容
+  // 当前本地音乐查询过滤后的 [{ t, i }]
+  filteredLocal() {
+    const list = this.engine.tracks || [];
+    const q = this.query.trim().toLowerCase();
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const t = list[i];
+      if (!t) continue;
+      if (q) {
+        const hay = `${trackTitle(t)} ${t.artist || ''} ${t.album || ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      out.push({ t, i });
+    }
+    return out;
+  }
+
+  // 当前在线歌单查询过滤后的 [{ t, i }]，i 是在线队列（歌单）里的原始下标
+  filteredOnline() {
+    const pl = this.selectedOnlinePlaylist();
+    if (!pl) return [];
+    const q = this.query.trim().toLowerCase();
+    const out = [];
+    for (let i = 0; i < pl.tracks.length; i += 1) {
+      const t = pl.tracks[i];
+      if (!t) continue;
+      if (q) {
+        const hay = `${trackTitle(t)} ${t.artist || ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      out.push({ t, i });
+    }
+    return out;
+  }
+
+  renderOnlinePlaylists() {
+    const eng = this.engine;
+    const cat = eng.onlineCatalog;
+    if (!cat) return `<div class="pb-ol-tip">${this.onlineLoading ? '正在加载在线曲库…' : '在线曲库暂不可用'}</div>`;
+    let lastGroup = '';
+    return cat.playlists.map((p) => {
+      let head = '';
+      if (p.group && p.group !== lastGroup) {
+        lastGroup = p.group;
+        head = `<div class="pb-ol-group">${esc(p.group)}</div>`;
+      }
+      return `${head}<button type="button" class="pb-ol-item${p.id === this.onlinePlaylist ? ' on' : ''}" data-playlist="${esc(p.id)}" title="${esc(p.desc || p.name)}"><span>${esc(p.name)}</span><em>${p.tracks.length}</em></button>`;
+    }).join('');
+  }
+
   updateDynamic() {
     if (!this.root) return;
     const eng = this.engine;
     const body = this.root.querySelector('[data-role=body]');
     if (body) body.innerHTML = this.buildBody();
-    const n = (eng.tracks || []).length;
     const set = (role, text) => {
       const el = this.root.querySelector(`[data-role=${role}]`);
       if (el) el.textContent = text;
     };
-    if (this.mode === 'skinned') {
+    if (this.mode === 'skinned' && this.tab === 1) {
+      const n = (eng.tracks || []).length;
       set('local-count', String(n));
       set('local-foot', `共 ${n} 首`);
-      const cur = eng.tracks[eng.state.currentIndex];
+      const cur = eng.playSource === 'local' ? eng.currentTrack : null;
       set('local-now', cur ? `正在播放：${trackArtist(cur)} - ${trackTitle(cur)}` : '');
-      if (this.tab === 0) this.updateMini();
-    } else {
-      const descs = ['最近播放', eng.tracks.some((t) => this.playCounts[trackKey(t)]) ? '排行榜 · 按播放次数' : '排行榜（还没有播放统计）', '歌手库', '搜索'];
-      set('head-desc', descs[this.builtinTab] || '');
-      const countText = this.builtinTab === 2 ? `${this.artists().length} 位歌手` : `${this.filtered().length} 首`;
-      set('count', countText);
-      const cur = eng.tracks[eng.state.currentIndex];
-      set('builtin-now', cur ? `${trackArtist(cur)} - ${trackTitle(cur)}` : '');
-      // 歌手数量变化时修正选中项
-      const artists = this.artists();
-      if (this.artistSel >= artists.length) this.artistSel = 0;
+      return;
     }
+    const cat = eng.onlineCatalog;
+    const pl = this.selectedOnlinePlaylist();
+    const listEl = this.root.querySelector('[data-role=playlists]');
+    if (listEl) {
+      const st = listEl.scrollTop;
+      listEl.innerHTML = this.renderOnlinePlaylists();
+      listEl.scrollTop = st;
+    }
+    if (cat && pl) {
+      const rows = this.filteredOnline();
+      set('pl-name', pl.name);
+      set('pl-desc', pl.desc || '');
+      set('online-foot', `${pl.group ? pl.group + ' · ' : ''}${rows.length === pl.tracks.length ? `${pl.tracks.length} 首` : `${rows.length} / ${pl.tracks.length} 首`}`);
+      const cur = eng.playSource === 'online' ? eng.currentTrack : null;
+      set('online-now', cur ? `正在播放：${trackArtist(cur)} - ${trackTitle(cur)}` : '');
+    } else {
+      set('pl-name', '在线音乐');
+      set('pl-desc', '');
+      set('online-foot', '');
+      set('online-now', '');
+    }
+    if (this.mode === 'skinned' && this.tab === 0) this.updateMini();
   }
 
   updateMini() {
     if (!this.root || this.mode !== 'skinned' || this.tab !== 0) return;
     const eng = this.engine;
-    const cur = eng.tracks[eng.state.currentIndex];
+    const cur = eng.currentTrack;
     const set = (role, text) => {
       const el = this.root.querySelector(`[data-role=${role}]`);
       if (el && el.textContent !== text) el.textContent = text;
@@ -341,109 +407,73 @@ export class BrowserView {
     }
   }
 
-  // 当前查询过滤后的 [{ t, i }]
-  filtered() {
-    const list = this.engine.tracks || [];
-    const q = this.query.trim().toLowerCase();
-    const out = [];
-    for (let i = 0; i < list.length; i += 1) {
-      const t = list[i];
-      if (!t) continue;
-      if (q) {
-        const hay = `${trackTitle(t)} ${t.artist || ''} ${t.album || ''}`.toLowerCase();
-        if (!hay.includes(q)) continue;
-      }
-      out.push({ t, i });
-    }
-    return out;
-  }
-
-  artists() {
-    const map = new Map();
-    for (const t of this.engine.tracks || []) {
-      const name = (t && t.artist) || '未知艺术家';
-      if (!map.has(name)) map.set(name, []);
-      map.get(name).push(t);
-    }
-    return [...map.entries()].map(([name, tracks]) => ({ name, tracks }));
-  }
-
   buildBody() {
     const eng = this.engine;
-    const list = eng.tracks || [];
-    const curIdx = eng.state.currentIndex;
     if (this.mode === 'skinned' && this.tab === 1) {
-      const rows = this.filtered();
-      if (!rows.length) return `<div class="pb-empty">${list.length ? '没有找到匹配的歌曲' : '本机曲库还没有歌曲，点击「主动添加」选择音乐文件，或先把音乐放进曲库源目录再运行 npm run prepare:static。'}</div>`;
-      return rows.map(({ t, i }, n) => this.localRow(t, i, n, i === curIdx)).join('');
+      const list = eng.tracks || [];
+      const rows = this.filteredLocal();
+      if (!rows.length) return `<div class="pb-empty">${list.length ? '没有找到匹配的歌曲' : '本地音乐还没有歌曲，点击「主动添加」选择音乐文件，或先把音乐放进曲库源目录再运行 npm run prepare:static。'}</div>`;
+      return rows.map(({ t, i }, n) => this.localRow(t, i, n, eng.playSource === 'local' && i === eng.state.currentIndex)).join('');
     }
-    if (this.mode !== 'builtin') return '';
-    if (this.builtinTab === 2) return this.artistBody(curIdx);
-    let rows = this.filtered();
-    if (this.builtinTab === 0) {
-      // 千音推荐：优先推荐还没播放过的曲目，其余按列表顺序
-      rows = rows.slice().sort((a, b) => {
-        const ca = this.playCounts[trackKey(a.t)] || 0;
-        const cb = this.playCounts[trackKey(b.t)] || 0;
-        return ca - cb || a.i - b.i;
-      });
-    } else if (this.builtinTab === 1) {
-      rows = rows.slice().sort((a, b) => (this.playCounts[trackKey(b.t)] || 0) - (this.playCounts[trackKey(a.t)] || 0) || a.i - b.i);
+    // 在线音乐
+    if (!eng.onlineCatalog) {
+      if (this.onlineError) {
+        return `<div class="pb-empty">在线音乐仓加载失败（${esc(this.onlineError)}）。请确认 music-stores.json 与各音乐仓 catalog.json 可访问，刷新后可重试。</div>`;
+      }
+      return '<div class="pb-empty">正在加载在线音乐仓…</div>';
     }
-    if (!rows.length) return `<div class="pb-empty pb-empty-dark">${list.length ? '没有找到匹配的歌曲' : '这里还没有内容，先添加音乐或载入站点曲库。'}</div>`;
-    return `<div class="pb-list-hd pb-grid3"><span>#</span><span>歌曲</span><span>歌手</span><span>时长</span></div>`
-      + rows.map(({ t, i }, n) => this.builtinRow(t, i, n, i === curIdx)).join('');
-  }
-
-  artistBody(curIdx) {
-    const artists = this.artists();
-    if (!artists.length) return '<div class="pb-empty pb-empty-dark">曲库里还没有歌手，先添加音乐。</div>';
-    if (this.artistSel >= artists.length) this.artistSel = 0;
-    const cur = artists[this.artistSel];
-    const left = artists.map((a, i) => `<button type="button" class="pb-artist${i === this.artistSel ? ' on' : ''}" data-artist="${i}">${esc(a.name)}<span>${a.tracks.length}</span></button>`).join('');
-    const right = cur.tracks.map((t, n) => {
-      const i = this.engine.tracks.indexOf(t);
-      return this.builtinRow(t, i, n, i === curIdx);
-    }).join('');
-    return `<div class="pb-artist-wrap"><div class="pb-artist-col">${left}</div><div class="pb-artist-rows"><div class="pb-list-hd pb-grid3"><span>#</span><span>歌曲</span><span>歌手</span><span>时长</span></div>${right}</div></div>`;
+    const pl = this.selectedOnlinePlaylist();
+    if (!pl) {
+      const detail = (eng.onlineCatalog.errors || []).map((e) => e.message).join('；');
+      return `<div class="pb-empty">在线音乐仓里还没有歌曲${detail ? '（' + esc(detail) + '）' : ''}。</div>`;
+    }
+    const rows = this.filteredOnline();
+    if (!rows.length) return `<div class="pb-empty">${pl.tracks.length ? '没有找到匹配的歌曲' : '这个歌单还没有歌曲'}</div>`;
+    const activeQueue = eng.playSource === 'online' && eng.onlineQueueId === pl.id;
+    return rows.map(({ t, i }, n) => this.onlineRow(t, i, n, activeQueue && i === eng.state.currentIndex)).join('');
   }
 
   localRow(t, i, n, active) {
-    const dur = this.engine.audio.duration > 0 && i === this.engine.state.currentIndex ? this.engine.audio.duration : t.duration;
-    return `<div class="pb-grid pb-row${active ? ' playing' : ''}" data-index="${i}"><span class="pb-dim">${n + 1}</span><span class="pb-nm" title="${esc(trackTitle(t))}">${esc(trackTitle(t))}</span><span class="pb-dim" title="${esc(trackArtist(t))}">${esc(trackArtist(t))}</span><span class="pb-dim">${esc(fmtDur(dur))}</span><span class="pb-dim" title="${esc(t.album || '')}">${esc(t.album || '')}</span></div>`;
+    const dur = this.engine.audio.duration > 0 && active ? this.engine.audio.duration : t.duration;
+    return `<div class="pb-grid pb-row${active ? ' playing' : ''}" data-local-index="${i}"><span class="pb-dim">${n + 1}</span><span class="pb-nm" title="${esc(trackTitle(t))}">${esc(trackTitle(t))}</span><span class="pb-dim" title="${esc(trackArtist(t))}">${esc(trackArtist(t))}</span><span class="pb-dim">${esc(fmtDur(dur))}</span><span class="pb-dim" title="${esc(t.album || '')}">${esc(t.album || '')}</span></div>`;
   }
 
-  builtinRow(t, i, n, active) {
-    return `<div class="pb-grid3 pb-row${active ? ' on' : ''}" data-index="${i}"><span class="pb-dim">${n + 1}</span><span class="pb-nm" title="${esc(trackTitle(t))}">${esc(trackTitle(t))}</span><span class="pb-dim" title="${esc(trackArtist(t))}">${esc(trackArtist(t))}</span><span class="pb-dim">${esc(fmtDur(t.duration))}</span></div>`;
+  onlineRow(t, i, n, active) {
+    const dur = active && this.engine.audio.duration > 0 ? this.engine.audio.duration : t.duration;
+    return `<div class="pb-grid3 pb-row${active ? ' playing' : ''}" data-online-index="${i}"><span class="pb-dim">${n + 1}</span><span class="pb-nm" title="${esc(trackTitle(t))}">${esc(trackTitle(t))}</span><span class="pb-dim" title="${esc(trackArtist(t))}">${esc(trackArtist(t))}</span><span class="pb-dim">${esc(fmtDur(dur))}</span></div>`;
   }
 
   // ------------------------------------------------------------ 事件
   handleClick(e) {
-    const target = e.target.closest ? e.target.closest('[data-act],[data-index],[data-tab],[data-artist]') : null;
+    const target = e.target.closest ? e.target.closest('[data-act],[data-local-index],[data-online-index],[data-playlist]') : null;
     if (!target) return;
     const eng = this.engine;
-    if (target.dataset.tab != null) {
-      const tab = Number(target.dataset.tab) || 0;
-      if (tab !== this.builtinTab) {
-        this.builtinTab = tab;
-        this.artistSel = 0;
+    if (target.dataset.playlist != null) {
+      const id = target.dataset.playlist;
+      if (id && id !== this.onlinePlaylist) {
+        this.onlinePlaylist = id;
+        this.query = '';
+        const q = this.root.querySelector('[data-role=q]');
+        if (q) q.value = '';
         this.sig = '';
-        this.renderStructure();
-      }
-      return;
-    }
-    if (target.dataset.artist != null) {
-      const idx = Number(target.dataset.artist) || 0;
-      if (idx !== this.artistSel) {
-        this.artistSel = idx;
         this.updateDynamic();
+        const list = this.root.querySelector('.pb-ol-main .pb-scroll');
+        if (list) list.scrollTop = 0;
       }
       return;
     }
-    if (target.dataset.index != null) {
-      const idx = Number(target.dataset.index);
+    if (target.dataset.onlineIndex != null) {
+      const idx = Number(target.dataset.onlineIndex);
+      if (Number.isInteger(idx)) {
+        const ok = eng.playOnlinePlaylist(this.onlinePlaylist, idx);
+        if (ok) { this.sig = ''; this.lastTick = 0; this.tick(true); }
+      }
+      return;
+    }
+    if (target.dataset.localIndex != null) {
+      const idx = Number(target.dataset.localIndex);
       if (Number.isInteger(idx) && eng.tracks[idx]) {
-        eng.playIndex(idx);
+        eng.playLocalIndex(idx);
         this.sig = '';
         this.lastTick = 0;
         this.tick(true);
@@ -475,19 +505,15 @@ export class BrowserView {
     if (!el || !el.dataset) return;
     if (el.dataset.role === 'q') {
       this.query = el.value || '';
-      // 两个视图都只刷新列表和计数，不重画输入框，避免输入时丢焦点
-      const body = this.root.querySelector('[data-role=body]');
-      if (body) body.innerHTML = this.buildBody();
-      if (this.mode === 'builtin') {
-        const count = this.root.querySelector('[data-role=count]');
-        if (count) count.textContent = this.builtinTab === 2 ? `${this.artists().length} 位歌手` : `${this.filtered().length} 首`;
-      }
+      // 只刷新列表和计数，不重画输入框，避免输入时丢焦点
+      this.updateDynamic();
       this.sig = this.signature();
       return;
     }
     if (el.dataset.role === 'seek') {
+      const cur = this.engine.currentTrack || {};
       const dur = Number.isFinite(this.engine.audio.duration) && this.engine.audio.duration > 0
-        ? this.engine.audio.duration : (this.engine.tracks[this.engine.state.currentIndex] || {}).duration || 0;
+        ? this.engine.audio.duration : cur.duration || 0;
       if (dur > 0) this.engine.audio.seek(clampNum(Number(el.value), 0, dur));
       this.seeking = true;
       return;

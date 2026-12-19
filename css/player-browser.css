@@ -140,6 +140,71 @@
 }
 .pb-foot [data-role=local-now] { overflow: hidden; text-overflow: ellipsis; }
 
+/* ---------- 在线音乐（皮肤版页签 1 / 内置版式） ---------- */
+.pb-online { flex-direction: column; background: #fff; }
+.pb-online-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.pb-online:not(.pb-dark) .pb-online-body { margin-bottom: 54px; }
+.pb-ol-side {
+  width: 132px; flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid #cfd9e2; background: #f2f7fb;
+}
+.pb-ol-head {
+  flex: 0 0 auto; padding: 6px 8px 4px; color: #1f3b57; font-weight: 700;
+  border-bottom: 1px solid #dbe7f1; background: #e9f2fa;
+}
+.pb-ol-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.pb-ol-group {
+  padding: 6px 8px 2px; color: #7088a0; font-size: 10px; line-height: 14px; white-space: nowrap;
+}
+.pb-ol-item {
+  width: 100%; height: 23px; padding: 0 6px 0 7px; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  border: 0; border-left: 3px solid transparent; background: transparent; color: #28425a;
+  font: 12px/20px "SimSun", "宋体", serif; cursor: pointer; text-align: left;
+}
+.pb-ol-item span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-ol-item em { flex: 0 0 auto; font-style: normal; font-size: 10px; color: #7b8fa3; }
+.pb-ol-item:hover { background: #e6f1fa; }
+.pb-ol-item.on { background: #fff; border-left-color: #2f7fc1; color: #0f3557; font-weight: 700; }
+.pb-ol-tip { padding: 10px 8px; color: #7d8f9f; font-size: 11px; line-height: 17px; }
+.pb-ol-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
+.pb-ol-bar { gap: 5px; flex: 0 0 auto; }
+.pb-ol-name {
+  max-width: 118px; flex: 0 1 auto; color: #1f3b57; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pb-ol-desc {
+  flex: 1 1 60px; min-width: 0; color: #6d829a; font-size: 11px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pb-ol-bar .pb-q { width: 108px; flex: 0 0 auto; }
+.pb-online .pb-table { flex: 1 1 auto; min-height: 0; }
+.pb-online .pb-body { min-height: 0; }
+.pb-online .pb-foot { flex: 0 0 auto; }
+
+/* 内置深色版式里的在线音乐 */
+.pb-online.pb-dark { background: #16181d; color: #e7eaf0; }
+.pb-dark .pb-ol-side { background: #171a1f; border-right-color: #2b3039; }
+.pb-dark .pb-ol-head { color: #e7eaf0; border-bottom-color: #2b3039; background: #1c2026; }
+.pb-dark .pb-ol-group { color: #7f8b9d; }
+.pb-dark .pb-ol-item { color: #b9c3d1; font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+.pb-dark .pb-ol-item em { color: #7f8b9d; }
+.pb-dark .pb-ol-item:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.pb-dark .pb-ol-item.on { background: #2d5f9a; border-left-color: #5aa0e0; color: #fff; }
+.pb-dark .pb-ol-item.on em { color: #d6e6fa; }
+.pb-dark .pb-ol-tip { color: #9aa4b2; }
+.pb-dark .pb-ol-main { background: #16181d; }
+.pb-dark .pb-tbar { background: #1c2026; border-bottom-color: #2b3039; }
+.pb-dark .pb-ol-name { color: #e7eaf0; }
+.pb-dark .pb-ol-desc { color: #93a0b3; }
+.pb-dark .pb-hd { background: #232830; color: #bac3d0; border-bottom-color: #343b46; }
+.pb-dark .pb-row { border-bottom-color: #262b33; color: #dfe4ec; }
+.pb-dark .pb-row:hover { background: #263142; }
+.pb-dark .pb-row.playing { background: #244a78; color: #fff; }
+.pb-dark .pb-nm { color: #dfe4ec; }
+.pb-dark .pb-dim { color: #93a0b3; }
+.pb-dark .pb-foot { background: #1b1e24; border-top-color: #2b3039; color: #8d98a8; }
+.pb-dark .pb-empty { color: #9aa4b2; }
+
 /* ---------- 内置深色版式（没有音乐窗皮肤的 106 套） ---------- */
 .pb-root[data-mode=builtin] { background: #16181d; color: #e7eaf0; }
 .pb-builtin { flex-direction: column; background: #16181d; color: #e7eaf0; }
