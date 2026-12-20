@@ -1297,11 +1297,13 @@ export class Renderer {
     // 竖条正中画收起/展开三角；歌单行是紧凑的单行文字清单，激活行=主题色淡底+左侧 2px 亮条。
     const sideCollapsed = !!app.state.sidebarCollapsed;
     const sidebarW = sideCollapsed ? 0 : Math.min(80, body.w * 0.5);
-    const dividerW = 5;
+    // 分隔条收窄到 3px 且不再在两侧各留 1px 空槽，播放列表往左贴紧左栏；
+    // 左栏选中条延伸到分隔条边缘，避免「歌单名 | 一大片空白 | 曲目序号」的观感。
+    const dividerW = 3;
     const sideRect = { x: body.x, y: body.y, w: sidebarW, h: body.h };
     const dividerX = body.x + sidebarW;
-    const listX = dividerX + 1 + dividerW + 1;
-    const listRect = { x: listX, y: body.y, w: Math.max(24, body.x + body.w - 2 - listX), h: body.h };
+    const listX = dividerX + dividerW;
+    const listRect = { x: listX, y: body.y, w: Math.max(24, body.x + body.w - listX), h: body.h };
 
     const colors = skin.colors.list;
     const ctx = this.ctx;
@@ -1416,7 +1418,7 @@ export class Renderer {
         const item = {
           x: sideRect.x + 1,
           y: sideRect.y + 2 + r * sideRowH,
-          w: sideRect.w - 5,
+          w: sideRect.w - 2,
           h: sideRowH - 1,
         };
         if (active) {
@@ -1484,10 +1486,12 @@ export class Renderer {
     ctx.font = `${px}px ${fontStack(face)}`;
     ctx.textBaseline = 'middle';
 
-    // 序号列宽固定 18px（照 QYMusic：不要按总曲目数 1000+ 去量四位数宽度，
+    // 序号列宽固定（照 QYMusic：不要按总曲目数 1000+ 去量四位数宽度，
     // 那样一位数序号前会空出一大片，歌名整体被推到右边）。
-    const numberW = Math.max(16, 18 * scale);
-    const durW = Math.max(30, px * 2.6, ctx.measureText('00:00:00').width + 6);
+    const numberW = Math.max(14, 16 * scale);
+    // 时长列只需要容纳 "88:00"（mm:ss）；以前按 "00:00:00" 量出 50 多像素，
+    // 歌名被截断后会在时长列前留下一大块空隙，这里收回到 QYMusic 的 2.6 字宽口径。
+    const durW = Math.max(30, px * 2.6);
 
     for (let row = 0; row < gridCount; row++) {
       const index = app.state.scroll + row;
@@ -1498,7 +1502,7 @@ export class Renderer {
       // 客户端的行矩形就是整格高（ListRowRect 的 -1 只用在别处），
       // 右边界按 tracksBody.Width - 8 - 滚动条宽，好让滚动条箭头不被行盖住。
       const h = rowHeightAt(row);
-      const rowRect = { x: listRect.x + 2, y, w: Math.max(20, listRect.w - 8 - scrollGeo.width), h };
+      const rowRect = { x: listRect.x + 1, y, w: Math.max(20, listRect.w - 11 - scrollGeo.width), h };
       const isCurrent = app.isViewTrackPlaying(index);
       const isSelected = app.selection.has(index);
       const isHover = app.pointer.hoverRow === index;
@@ -1522,14 +1526,14 @@ export class Renderer {
         ctx.fill();
       }
 
-      // 序号列：右对齐到 rowRect.X + 4 + numberW（客户端同款）
+      // 序号列：右对齐到 rowRect.X + 3 + numberW（比原版少 1px 左侧空隙）
       ctx.textAlign = 'right';
       ctx.fillStyle = isCurrent ? highlight : indexColor;
-      ctx.fillText(String(index + 1) + '.', rowRect.x + 4 + numberW, rowRect.y + h / 2);
+      ctx.fillText(String(index + 1) + '.', rowRect.x + 3 + numberW, rowRect.y + h / 2);
 
-      // 歌名从 numberW + 6 起（不是 4 + numberW + 6），宽度扣掉序号、时长与 12px 留白。
+      // 歌名紧接序号列，宽度扣掉序号、时长与 10px 留白，尽量把面板横向空间用满。
       const captionX = rowRect.x + numberW + 6;
-      const captionW = Math.max(10, rowRect.w - numberW - durW - 12);
+      const captionW = Math.max(10, rowRect.w - numberW - durW - 10);
       const caption = track.artist ? `${track.artist} - ${track.title}` : track.title;
       const activeRow = isCurrent || isSelected;
       ctx.save();
@@ -1553,12 +1557,12 @@ export class Renderer {
       ctx.textAlign = 'right';
       ctx.fillStyle = isCurrent ? highlight : lenColor;
       // 还没探测到时长（大列表里靠后的行 / 探测失败）显示 --:--，写 00:00 会被当成 0 秒的坏文件
-      ctx.fillText(track.duration > 0 ? app.formatTime(track.duration) : '--:--', rowRect.x + rowRect.w - 4, rowRect.y + h / 2);
+      ctx.fillText(track.duration > 0 ? app.formatTime(track.duration) : '--:--', rowRect.x + rowRect.w - 3, rowRect.y + h / 2);
 
       if (isCurrent && !app.audio.paused) {
         ctx.fillStyle = accent;
         ctx.beginPath();
-        ctx.arc(rowRect.x + rowRect.w - durW - 8, rowRect.y + h / 2, 2.2, 0, Math.PI * 2);
+        ctx.arc(rowRect.x + rowRect.w - durW - 4, rowRect.y + h / 2, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
       this.pushHit({ kind: 'row', index, x: rowRect.x, y: rowRect.y, w: rowRect.w, h: rowRect.h });
