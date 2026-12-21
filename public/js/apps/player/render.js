@@ -707,9 +707,10 @@ export class Renderer {
       entry = cx;
       this.bgPixelCache.set(bg.img, entry);
     }
-    const y0 = clamp(Math.floor(el.rect.top) - 2, 0, bg.h - 1);
-    const y1 = clamp(Math.ceil(el.rect.bottom) + 2, y0 + 1, bg.h);
-    const x0 = 1;
+    // 只扫标题栏内侧：外圈 1~2px 是窗口描边高光，混进来会把整条边框当成「文字」。
+    const y0 = clamp(Math.ceil(el.rect.top) + 2, 0, bg.h - 1);
+    const y1 = clamp(Math.floor(el.rect.bottom) - 2, y0 + 1, bg.h);
+    const x0 = 12;
     const x1 = clamp(Math.round(bg.w * 0.58), x0 + 1, bg.w);
     const w = x1 - x0;
     const h = y1 - y0;
@@ -768,11 +769,22 @@ export class Renderer {
     // 背景自带标题时，图标固定在标题左边，不能压住文字。
     const title = this.bakedTitleBox(layout, el);
     if (title) {
+      // 烘焙标题坐标属于背景图，先按当前面板缩放映射到画布坐标。
+      const tb = skin.mapRect(layout, {
+        left: title.x, top: title.y, right: title.x + title.w, bottom: title.y + title.h,
+        width: title.w, height: title.h,
+      }, panel);
       const gap = 4;
-      const tx = title.x - gap - box.w;
-      if (tx < 1) return false;
+      // 有些皮肤（如 PurpleMyth（原版））的 icon 槽横跨整个标题（宽 70px），
+      // 不能拿槽宽当图标宽；按槽高取一个方形图标位，贴在标题左边。
+      const iw = Math.max(4, Math.min(box.w, box.h));
+      const ih = iw;
+      const tx = tb.x - gap - iw;
+      if (tx < panel.x + 1) return false;
       box.x = tx;
-      box.y = title.y + title.h / 2 - box.h / 2;
+      box.w = iw;
+      box.y = tb.y + tb.h / 2 - ih / 2;
+      box.h = ih;
     }
     const ctx = this.ctx;
     const image = this.iconImageOf(skin, el);
