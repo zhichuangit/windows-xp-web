@@ -72,9 +72,9 @@ export class PlayerEngine {
       // 千千静听原版首次打开是 2×2 四窗齐全（主窗口 + 播放列表 + 歌词秀 + 均衡器）
       showEq: true,
       showLyric: true,
-      showBrowser: false,
+      showBrowser: true,
       browserTab: 0,
-      browserAutoStart: false,
+      browserAutoStart: true,
       compact: false,
       playing: false,
       scroll: 0,
@@ -351,14 +351,17 @@ export class PlayerEngine {
     this.settings = loadSettings();
     const savedSiteTracks = Array.isArray(this.settings.siteTracks) ? this.settings.siteTracks.slice() : [];
     const savedMode = Number(this.settings.playMode);
+    // 默认所有主子窗体都打开、启动时自动显示音乐窗；用户显式关掉后仍按存档恢复。
+    const defaultBrowserAutoStart = this.settings.browserAutoStart !== false;
+    const savedVisibility = ['showList', 'showEq', 'showLyric'].some((k) => typeof this.settings[k] === 'boolean');
     Object.assign(this.state, {
       zoom: clamp(Number(this.settings.zoom) || 1, 0.5, 2),
       showList: this.settings.showList !== false,
       showEq: this.settings.showEq !== false,
       showLyric: this.settings.showLyric !== false,
-      showBrowser: this.settings.showBrowser === true || this.settings.browserAutoStart === true,
+      showBrowser: this.settings.showBrowser != null ? this.settings.showBrowser === true : defaultBrowserAutoStart,
       browserTab: Number(this.settings.browserTab) === 1 ? 1 : 0,
-      browserAutoStart: this.settings.browserAutoStart === true,
+      browserAutoStart: defaultBrowserAutoStart,
       compact: !!this.settings.compact,
       visualMode: this.settings.visualMode != null ? this.settings.visualMode : null,
       wide: this.settings.wide != null ? this.settings.wide : null,
@@ -433,6 +436,12 @@ export class PlayerEngine {
     // 只有「原样恢复上次用的皮肤」才保留用户开关；?skin= 指定或换了皮肤时按清单重新定开窗状态
     const restoring = !this.opts.skin && this.settings.skinId === want;
     if (want) await this.setSkin(want, true, restoring);
+    // 首次使用不跟随皮肤清单隐藏面板：默认主窗 + 播放列表 + 歌词秀 + 均衡器 + 音乐窗全开。
+    if (!savedVisibility) {
+      this.state.showList = true;
+      this.state.showEq = true;
+      this.state.showLyric = true;
+    }
     // 本地文件刷新后拿不到句柄，但服务器曲库只有 URL，可以原样恢复
     if (!this.tracks.length && savedSiteTracks.length) {
       this.tracks = savedSiteTracks.map((t) => ({ id: this.trackSeq++, file: null, ...t }));
@@ -519,8 +528,14 @@ export class PlayerEngine {
     const hadPlayback = !this.opts.initialTrack
       && (this.settings.playbackLoaded === true || savedTime > 0.05 || savedPlaying);
     if (this.opts.initialTrack) this.playExternal(this.opts.initialTrack);
-    else if (hadPlayback && this.currentTrack) {
-      this.playIndex(this.state.currentIndex, { startAt: savedTime, autoplay: savedPlaying, defer: true, restore: true });
+    else if (this.currentTrack) {
+      // 有播放存档时按上次进度/暂停状态恢复；首次进入没有存档则默认从当前曲目自动播放。
+      this.playIndex(this.state.currentIndex, {
+        startAt: hadPlayback ? savedTime : 0,
+        autoplay: hadPlayback ? savedPlaying : true,
+        defer: true,
+        restore: true,
+      });
     }
     this._ready = true;
     this.applyOnTop();
@@ -1880,6 +1895,30 @@ export class PlayerEngine {
     this.lastRenderAt = 0;
   }
 
+  // 浏览器拦截自动播放时（尤其是首次访问），在用户第一次点桌面/任务栏时自动补播当前曲目；
+  // 点播放器内部按钮则交给按钮自己的处理，避免和播放/暂停切换打架。
+  armAutoplayRetry() {
+    if (this._autoplayRetryArmed) return;
+    this._autoplayRetryArmed = true;
+    const retry = (ev) => {
+      this._autoplayRetryArmed = false;
+      document.removeEventListener('pointerdown', retry, true);
+      document.removeEventListener('keydown', retry, true);
+      const t = ev.target;
+      if (t && t.closest && t.closest('.player-app')) return;
+      if (!this.audio || !this.audio.paused) return;
+      const token = this._playToken;
+      this.audio.play().then((ok) => {
+        if (ok && token === this._playToken) {
+          this.state.playing = true;
+          this.persist();
+        }
+      });
+    };
+    document.addEventListener('pointerdown', retry, true);
+    document.addEventListener('keydown', retry, true);
+  }
+
   bindAudio() {
     const offs = [
       this.audio.on('ended', () => this.onTrackEnded()),
@@ -1890,7 +1929,7 @@ export class PlayerEngine {
       }),
       this.audio.on('blocked', () => {
         this.state.playing = false;
-        this.showToast('浏览器拦截了自动播放，点一下播放键');
+        this.armAutoplayRetry();
       }),
       // 元素自己的 play/pause 才是唯一真相（系统媒体键、MediaSession、错误中断都会触发）
       this.audio.on('play', () => { this.state.playing = true; this.updatePlaybackState(); this.persistSoon(); }),
@@ -3496,9 +3535,11 @@ export class PlayerEngine {
     const pending = this._pendingStart;
     const audioTime = Number(this.audio.position) || 0;
     const currentTime = pending ? pending.time : audioTime;
-    const wasPlaying = pending
-      ? pending.autoplay && pending.token === this._playToken
-      : (!this.audio.paused && !this.audio.ended && this.state.playing);
+    // 刷新时浏览器会先把 <audio> 暂停再触发 pagehide，不能拿此刻的 audio.paused 判断；
+      // 用播放器自己的播放意图 state.playing，刷新后才能继续自动播放。
+      const wasPlaying = pending
+        ? pending.autoplay && pending.token === this._playToken
+        : (this.state.playing && !this.audio.ended);
     const localScroll = Math.max(0, Math.floor(Number(this.viewScrolls.default) || 0));
     const onlineScroll = this.onlineQueueId && this.viewScrolls[`online:${this.onlineQueueId}`] != null
       ? Math.max(0, Math.floor(Number(this.viewScrolls[`online:${this.onlineQueueId}`]) || 0))

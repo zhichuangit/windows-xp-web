@@ -67,11 +67,29 @@ export class AudioEngine {
     }
   }
 
+  // AudioContext 没有用户手势时会一直停在 suspended（resume 的 Promise 甚至会挂起），
+  // 所以首屏自动播放不能 await 它；改成静默尝试，并在用户第一次点击/按键时补一次 resume。
+  armResumeOnGesture() {
+    if (this._resumeGestureArmed) return;
+    this._resumeGestureArmed = true;
+    const wake = () => {
+      this._resumeGestureArmed = false;
+      window.removeEventListener('pointerdown', wake, true);
+      window.removeEventListener('keydown', wake, true);
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    };
+    window.addEventListener('pointerdown', wake, true);
+    window.addEventListener('keydown', wake, true);
+  }
+
   // 浏览器要求用户手势后才能出声，所以音频图在第一次播放时创建。
   ensureGraph() {
     if (this.graphFailed) return;
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+        this.armResumeOnGesture();
+      }
       return;
     }
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -87,6 +105,7 @@ export class AudioEngine {
       return;
     }
     this.ctx = ctx;
+    if (ctx.state === 'suspended') this.armResumeOnGesture();
     try {
       this.source = ctx.createMediaElementSource(this.el);
     } catch (err) {
@@ -272,7 +291,8 @@ export class AudioEngine {
   async play() {
     this.ensureGraph();
     if (this.ctx && this.ctx.state === 'suspended') {
-      try { await this.ctx.resume(); } catch { /* 用户手势缺失时忽略 */ }
+      // 不能 await：无手势时 resume 可能一直挂起，把后面的 el.play() 也拖住。
+      this.ctx.resume().catch(() => {});
     }
     try {
       await this.el.play();
