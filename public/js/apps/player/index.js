@@ -289,22 +289,24 @@ function defaultBrowserPos() {
   const m = posOf('main') || { x: 8, y: 8, w: 0, h: 0 };
   const size = (engine && engine.panelSize('browser')) || { w: 560, h: 440 };
   const a = area();
-  const zoom = engine ? (engine.state.zoom || 1) : 1;
-  let x = NaN;
-  let y = NaN;
-  const rects = engine && engine.skin && engine.skin.windowRects;
-  if (rects && rects.browser2 && rects.player && rects.player.width > 0) {
-    x = m.x + Math.round((rects.browser2.left - rects.player.left) * zoom);
-    y = m.y + Math.round((rects.browser2.top - rects.player.top) * zoom);
+  // 音乐窗要避开整组主/子窗体，而不是只按主窗右缘摆位；
+  // 否则经典 2×2 布局下它会把右上/右下两个子窗直接盖住。
+  let gx0 = m.x; let gy0 = m.y; let gx1 = m.x + m.w; let gy1 = m.y + m.h;
+  for (const k of PANEL_KEYS) {
+    const w = wins[k];
+    if (!w || w.el.style.display === 'none') continue;
+    const p = posOf(k);
+    if (!p || !(p.w > 0) || !(p.h > 0)) continue;
+    gx0 = Math.min(gx0, p.x); gy0 = Math.min(gy0, p.y);
+    gx1 = Math.max(gx1, p.x + p.w); gy1 = Math.max(gy1, p.y + p.h);
   }
-  if (!Number.isFinite(x) || !Number.isFinite(y)) {
-    const rightX = m.x + m.w;
-    const leftX = m.x - size.w;
-    if (rightX + size.w <= a.w - 4) x = rightX;
-    else if (leftX >= 4) x = leftX;
-    else x = m.x + Math.round((m.w - size.w) / 2);
-    y = m.y;
-  }
+  const rightX = gx1 + 6;
+  const leftX = gx0 - size.w - 6;
+  let x;
+  if (rightX + size.w <= a.w - 4) x = rightX;
+  else if (leftX >= 4) x = leftX;
+  else x = Math.round((a.w - size.w) / 2);
+  let y = Math.min(gy0, a.h - size.h - 28);
   x = Math.min(Math.max(x, 4), Math.max(4, a.w - size.w - 4));
   y = Math.min(Math.max(y, 4), Math.max(4, a.h - size.h - 28));
   return { x, y };
@@ -486,8 +488,18 @@ function fit(size) {
       x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h);
     }
     if (!Number.isFinite(x0)) { x0 = 0; y0 = 0; x1 = w / zoom; y1 = h / zoom; }
-    const gw = (x1 - x0) * zoom;
-    const gh = (y1 - y0) * zoom;
+    const gw0 = (x1 - x0) * zoom;
+    const gh0 = (y1 - y0) * zoom;
+    // 默认音乐窗也一起打开时，首次居中要把它的宽度算进去，整组五窗才能都落在屏幕内。
+    let gw = gw0;
+    let gh = gh0;
+    if (engine.state.showBrowser && !engine.state.compact) {
+      const bs = engine.panelSize('browser');
+      if (bs) {
+        gw += bs.w + 6;
+        gh = Math.max(gh, bs.h);
+      }
+    }
     let mx = Math.round((a.w - gw) / 2 - x0 * zoom);
     let my = Math.round((a.h - gh) / 2 - 24 - y0 * zoom);
     mx = Math.min(Math.max(mx, 8), Math.max(8, a.w - gw - 8));
